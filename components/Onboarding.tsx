@@ -41,23 +41,21 @@ const Onboarding: React.FC<OnboardingProps> = ({ userId, onComplete }) => {
     const loadingToast = toast.loading("Setting up your workspace...");
 
     try {
-      // 1. Create Organization
-      const { data: orgData, error: orgError } = await supabase
+      // 1. Create Organization (generate UUID client-side so we don't need
+      //    .select() — the SELECT RLS policy would block the RETURNING clause
+      //    since the user isn't linked to the org yet at this point)
+      const orgId = crypto.randomUUID();
+      const { error: orgError } = await supabase
         .from('organizations')
         .insert([{
+          id: orgId,
           name: orgName,
           mission_statement: mission,
           org_type: orgType,
-          // Set sensible defaults
           enable_federal_compliance: false
-        }])
-        .select()
-        .single();
+        }]);
 
       if (orgError) throw orgError;
-      if (!orgData) throw new Error("Failed to create organization");
-
-      const orgId = orgData.id;
 
       // 2. Link User to Organization (Profile)
       const { error: profileError } = await supabase
