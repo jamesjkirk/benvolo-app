@@ -60,17 +60,20 @@ const Dashboard: React.FC<DashboardProps> = ({ profile, savedGrantIds, onToggleS
         if (uncachedGrants.length > 0) {
           freshGrants = await geminiService.findMatchingGrants(profile, uncachedGrants);
 
-          // 4. Persist scores to Supabase for caching
-          for (const g of freshGrants) {
+          // 4. Persist scores to Supabase for caching (single batch upsert)
+          if (freshGrants.length > 0) {
             await supabase
               .from('pipeline_entries')
-              .upsert({
-                organization_id: profile.id,
-                grant_id: g.id,
-                match_score: g.match_score,
-                match_reasoning: g.match_reasoning,
-                status: 'saved',
-              }, { onConflict: 'organization_id,grant_id' });
+              .upsert(
+                freshGrants.map(g => ({
+                  organization_id: profile.id,
+                  grant_id: g.id,
+                  match_score: g.match_score,
+                  match_reasoning: g.match_reasoning,
+                  status: 'saved',
+                })),
+                { onConflict: 'organization_id,grant_id' }
+              );
           }
         }
 

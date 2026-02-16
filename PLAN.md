@@ -210,3 +210,35 @@ Here is a proposed sprint-based plan to build the MVP.
     *   **Sprint 5:** Begin Phase 2 by implementing the "Draft with AI" feature.
     *   **Sprint 6:** Build out the Grant Tracking Board from Phase 3.
     *   **Future:** Begin work on the "Bootstrapped Data" strategy (Data Strategy Step 1 & 2) and eventually plan for full backend integration and user authentication.
+
+---
+
+## 6. Technical Debt & Refactoring Backlog
+
+Items identified during code review (Feb 2026). Ordered by priority.
+
+### Architecture
+
+1.  **Move source files into `src/` directory.** All `.tsx`/`.ts` files currently live at the repo root. Standard Vite convention uses `src/`. Separate page-level components (`Dashboard`, `Search`, `Settings`, `SavedGrants`, `UserProfile`) into `src/pages/` and shared UI (`Header`, `Sidebar`, `GrantDraftingModal`, `icons`) into `src/components/`.
+
+2.  **Add React Router for URL-based navigation.** Currently the app uses a `View` state variable — the URL never changes. This breaks back/forward, bookmarking, deep linking, and page refresh. Adopt `react-router-dom` with routes for each view.
+
+3.  **Centralize Supabase data operations.** The Supabase client is called directly from 5 components (`App`, `Dashboard`, `Onboarding`, `Header`, `Auth`). Create a service layer (e.g., `src/services/dataService.ts`) or move data mutations behind Express routes to consolidate business logic, enable server-side validation, and reduce RLS surface area. The Onboarding flow (4 sequential inserts with no transaction/rollback) is the highest-risk area.
+
+4.  **Move `@google/genai` to server-only dependency.** It's currently in the top-level `dependencies` and gets resolved during client builds even though it's only used in `server.js`. Consider a separate `server/package.json` or Vite `external` config.
+
+5.  **Eliminate `complianceList` duplication.** `data/complianceList.ts` and `data/complianceList.js` contain identical data because `server.js` can't import TypeScript. Resolve by either: compiling the server with `tsx`/`tsup`, or using a shared `.json` file imported by both.
+
+### Functionality
+
+6.  **Wire up real password change.** `UserProfile.tsx` "Update Password" button is simulated with `alert()`. Either call `supabase.auth.updateUser({ password })` or remove the form to avoid confusing users.
+
+7.  **Handle or remove the `urls` parameter.** `GrantDraftingModal` collects URLs from the user and sends them to `/api/generate-draft`, but `server.js` never includes them in the Gemini prompt. Either fetch/summarize the URL content server-side and inject it, or remove the URL input UI.
+
+### Code Quality
+
+8.  **Extract `ScoreBadge` from Dashboard.** The component is defined inside the Dashboard render body and gets re-created every render. Move it to its own file or at minimum outside the parent component.
+
+9.  **Trim data sent to API.** `Dashboard` sends the full `OrganizationProfile` object (including `id`, `annual_income`, etc.) to `/api/match-grants`. The server only uses `mission_statement`, `activities`, and `emphasize_keywords`. Send only what's needed.
+
+10. **Clean up minor lint.** Remove leftover `// FIX:` comment in `Header.tsx:4`. Evaluate whether `emphasize_keywords` should be `string[]` instead of `string` (currently stored and sent as comma-separated text).
