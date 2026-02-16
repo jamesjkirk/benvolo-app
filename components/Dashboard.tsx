@@ -1,0 +1,194 @@
+import React, { useState, useEffect } from 'react';
+import type { OrganizationProfile, GrantMatch, Grant } from '../types';
+import { geminiService } from '../services/geminiService';
+import { supabase } from '../lib/supabase';
+import { mockGrants } from '../data/mockGrants';
+import { BookmarkIcon } from './icons';
+import GrantDraftingModal from './GrantDraftingModal';
+
+interface DashboardProps {
+  profile: OrganizationProfile;
+  savedGrantIds: string[];
+  onToggleSave: (id: string) => void;
+}
+
+const Dashboard: React.FC<DashboardProps> = ({ profile, savedGrantIds, onToggleSave }) => {
+  const [loading, setLoading] = useState(true);
+  const [matches, setMatches] = useState<GrantMatch[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  // Drafting Modal State
+  const [isDraftModalOpen, setIsDraftModalOpen] = useState(false);
+  const [selectedGrantForDraft, setSelectedGrantForDraft] = useState<Grant | null>(null);
+
+  useEffect(() => {
+    const fetchMatches = async () => {
+      if (!profile.name || !profile.mission_statement || !profile.id) {
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      setError(null);
+
+      try {
+        // 1. Check for cached scores
+        const { data: cached } = await supabase
+          .from('pipeline_entries')
+          .select('grant_id, match_score, match_reasoning')
+          .eq('organization_id', profile.id)
+          .not('match_score', 'is', null);
+
+        const cachedMap = new Map(
+          (cached || []).map(c => [c.grant_id, { match_score: c.match_score, match_reasoning: c.match_reasoning }])
+        );
+
+        // 2. Split grants into cached vs uncached
+        const cachedGrants: GrantMatch[] = [];
+        const uncachedGrants: Grant[] = [];
+
+        for (const grant of mockGrants) {
+          const hit = cachedMap.get(grant.id);
+          if (hit && hit.match_score !== null) {
+            cachedGrants.push({ ...grant, match_score: hit.match_score, match_reasoning: hit.match_reasoning });
+          } else {
+            uncachedGrants.push(grant);
+          }
+        }
+
+        // 3. Fetch AI scores for uncached only
+        let freshGrants: GrantMatch[] = [];
+        if (uncachedGrants.length > 0) {
+          freshGrants = await geminiService.findMatchingGrants(profile, uncachedGrants);
+
+          // 4. Persist scores to Supabase for caching
+          for (const g of freshGrants) {
+            await supabase
+              .from('pipeline_entries')
+              .upsert({
+                organization_id: profile.id,
+                grant_id: g.id,
+                match_score: g.match_score,
+                match_reasoning: g.match_reasoning,
+                status: 'saved',
+              }, { onConflict: 'organization_id,grant_id' });
+          }
+        }
+
+        // 5. Combine and sort
+        const all = [...cachedGrants, ...freshGrants];
+        setMatches(all.sort((a, b) => b.match_score - a.match_score).slice(0, 5));
+      } catch (err) {
+        setError('Failed to fetch grant recommendations. Please try again later.');
+        console.error(err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchMatches();
+  }, [profile]);
+
+  const handleOpenDraftModal = (grant: Grant) => {
+    setSelectedGrantForDraft(grant);
+    setIsDraftModalOpen(true);
+  };
+
+  const ScoreBadge: React.FC<{ score: number }> = ({ score }) => {
+    const getColor = () => {
+      if (score > 85) return 'bg-green-100 text-green-800';
+      if (score > 60) return 'bg-yellow-100 text-yellow-800';
+      return 'bg-red-100 text-red-800';
+    };
+    return (
+      <span className={`px-2.5 py-1 text-xs font-semibold rounded-full ${getColor()}`}>
+        {score}% Match
+      </span>
+    );
+  };
+
+  return (
+    <div className="p-6 md:p-10 min-h-full">
+      <header className="mb-8">
+        <h1 className="text-3xl font-bold text-slate-900">Welcome, {profile.name || 'User'}!</h1>
+        <p className="text-slate-600 mt-1">Here's your grant funding snapshot.</p>
+      </header>
+
+      {!profile.name || !profile.mission_statement ? (
+        <div className="bg-blue-100 border-l-4 border-secondary text-blue-800 p-4 rounded-md" role="alert">
+          <p className="font-bold">Complete Your Profile</p>
+          <p>Please fill out your Organization Profile to start receiving AI-powered grant recommendations.</p>
+        </div>
+      ) : (
+        <div>
+          <h2 className="text-2xl font-semibold text-slate-800 mb-4">Top Grant Recommendations</h2>
+          {loading && (
+            <div className="flex items-center text-slate-600">
+                <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-primary" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                Finding the best grants for you...
+            </div>
+          )}
+          {error && <p className="text-red-500">{error}</p>}
+          {!loading && !error && matches.length === 0 && <p className="text-slate-600">No grant recommendations found at this time.</p>}
+
+          <div className="space-y-4">
+            {matches.map(grant => {
+              const isSaved = savedGrantIds.includes(grant.id);
+              return (
+                <div key={grant.id} className="bg-white p-6 rounded-lg shadow-sm border border-slate-200 hover:shadow-lg transition-shadow duration-300 relative group">
+                  <div className="flex justify-between items-start pr-8">
+                    <div>
+                      <h3 className="text-lg font-bold text-primary">{grant.title}</h3>
+                      <p className="text-sm text-slate-500">{grant.funder}</p>
+                    </div>
+                    <ScoreBadge score={grant.match_score} />
+                  </div>
+
+                  <button
+                    onClick={() => onToggleSave(grant.id)}
+                    className={`absolute top-6 right-6 p-1 rounded-full hover:bg-slate-100 transition-colors focus:outline-none ${isSaved ? 'text-primary' : 'text-slate-300 hover:text-primary'}`}
+                    title={isSaved ? "Remove from Saved" : "Save Grant"}
+                  >
+                    <BookmarkIcon solid={isSaved} className="w-6 h-6" />
+                  </button>
+
+                  <p className="text-slate-700 mt-3 text-sm">{grant.match_reasoning}</p>
+
+                  <div className="mt-4 pt-4 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center text-sm gap-4">
+                    <div className="flex space-x-4">
+                        <p className="text-slate-600 font-medium">Amount: <span className="text-green-600 font-semibold">${grant.amount.toLocaleString()}</span></p>
+                        <p className="text-slate-600 font-medium">Deadline: <span className="text-red-600 font-semibold">{new Date(grant.deadline).toLocaleDateString()}</span></p>
+                    </div>
+
+                    <button
+                      onClick={() => handleOpenDraftModal(grant)}
+                      className="w-full sm:w-auto px-4 py-2 bg-secondary text-white rounded-md hover:bg-opacity-90 transition-colors font-medium text-sm flex items-center justify-center"
+                    >
+                      <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path>
+                      </svg>
+                      Draft Response
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {selectedGrantForDraft && (
+        <GrantDraftingModal
+          isOpen={isDraftModalOpen}
+          onClose={() => setIsDraftModalOpen(false)}
+          grant={selectedGrantForDraft}
+          profile={profile}
+        />
+      )}
+    </div>
+  );
+};
+
+export default Dashboard;
