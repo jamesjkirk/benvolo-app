@@ -14,11 +14,12 @@ This document outlines a phased technical plan to build a Minimum Viable Product
 *   **Frontend:** React 18+ with TypeScript (for type safety and scalability).
 *   **Styling:** Tailwind CSS (for rapid, utility-first, responsive UI development).
 *   **AI Engine:** Google Gemini API (`@google/genai`) for grant matching and application drafting.
-*   **Data Source (Grants):** A phased approach is critical to manage costs and validate the product.
-    *   **Phase A (MVP):** We will start with a curated list of mock grants (`mockGrants.ts`). This is a $0 cost approach to build and test all core AI features and the user interface.
-    *   **Phase B (Alpha/Beta):** We will use bootstrapped data from free, public sources. This includes the **Grants.gov API** for federal grants and targeted web scraping of major foundation websites. This allows us to test with real data and onboard pilot users with minimal cost.
-    *   **Phase C (Scale-Up):** Once the product is validated and ready to scale, we will integrate a premium, comprehensive data source like **Candid's Grants API**. This provides the real-time, high-quality data needed for a commercial product.
-*   **Backend & Database:** A full-scale application requires a backend (e.g., Node.js, Python) and a database (e.g., PostgreSQL, Firestore) to manage user accounts, profiles, and grant data. For this frontend-focused prototype, we will simulate these interactions and store user profile data in the browser's local state.
+*   **Data Source (Grants):** A phased approach is critical to manage costs and validate the product. The overall storage strategy is **Model A → Model C**: store all grants locally now for fast AI matching; evolve toward a hybrid sync model as data volume grows.
+    *   **Phase A (✅ Complete):** Mock grants in `mockGrants.ts`. Used to build and validate all UI and AI features at zero cost.
+    *   **Phase B1 — Free Structured APIs (current):** Pull real grants from free public APIs with no authentication required. Sources: **Grants.gov** (`search2` endpoint), **Simpler.Grants.gov API** (richer fields, free API key), **California data.ca.gov CKAN API** (state grants, updated daily), **Ford Foundation** (`/grant-api` JSON, ~6K grants), **Gates Foundation** (CSV bulk download). Zero cost, thousands of real opportunities.
+    *   **Phase B2 — 990-PF Data & Systematic Scraping:** Use **IRS Form 990-PF** data (via GivingTuesday API or direct IRS XML) to build a **master grantmaker list** in the `funders` table — ~159K US foundations ranked by annual giving. Flag which have structured online grant databases (`has_grant_database`), then build scrapers for the top targets (Walton, Kellogg, Packard, Carnegie, Rockefeller, Kresge, etc.). All runs are triggered from an **admin panel** in the app and logged to `ingestion_logs`.
+    *   **Phase C (Scale-Up):** Integrate **Candid's Grants API** (~$6K/year) as an *enrichment layer* on top of the local database — not a replacement for it. Use it to fill gaps and validate data quality once the product is commercially validated.
+*   **Backend & Database:** Express.js backend + Supabase PostgreSQL with `pgvector`. Full auth, RLS, and schema in place. Ingestion scripts run server-side using the Supabase service role key.
 
 ---
 
@@ -109,7 +110,13 @@ This data is global and shared across all users.
 *   `name` (VARCHAR)
 *   `website` (VARCHAR)
 *   `contact_email` (VARCHAR)
-*   `funder_type` (ENUM: 'federal', 'private_foundation', 'corporate')
+*   `funder_type` (ENUM: 'federal', 'state', 'private_foundation', 'corporate', 'community_foundation', 'other')
+*   `ein` (TEXT, Unique) - *IRS Employer Identification Number — canonical identifier for US nonprofits*
+*   `annual_giving_usd` (NUMERIC) - *Total annual grant dollars; used to rank master grantmaker list*
+*   `has_grant_database` (BOOLEAN) - *Whether this funder has a structured online grant listings page worth scraping*
+*   `grant_database_url` (TEXT) - *URL of the funder's public grant database*
+*   `funder_source` (ENUM: 'irs_990pf', 'grants_gov', 'manual', 'other') - *Which ingestion adapter created this record*
+*   `last_synced_at` (TIMESTAMP) - *Last successful sync from source*
 
 **5. `grants`**
 *   `id` (UUID, PK)
@@ -120,9 +127,15 @@ This data is global and shared across all users.
 *   `amount_max` (NUMERIC)
 *   `deadline` (DATE)
 *   `category` (VARCHAR, Indexed)
+*   `eligibility` (TEXT)
 *   `source_url` (VARCHAR)
 *   `embedding` (VECTOR) - *Stores the AI semantic representation of the grant. Used for "Vector Search" to find relevant grants instantly before detailed AI scoring.*
 *   `search_vector` (TSVECTOR) - *For high-performance traditional keyword search.*
+*   `source` (ENUM: 'grants_gov', 'simpler_grants_gov', 'ca_state', 'ford_foundation', 'gates_foundation', 'irs_990pf', 'manual', 'other') - *Which ingestion adapter created this record*
+*   `external_id` (TEXT) - *ID from the source system (e.g. Grants.gov opportunity number). Combined with `source` as a unique deduplication key.*
+*   `grant_status` (ENUM: 'active', 'expired', 'archived') - *Lifecycle state. A nightly job marks records expired when `deadline < now()`.*
+*   `last_synced_at` (TIMESTAMP) - *Last successful re-sync from source*
+*   `raw_data` (JSONB) - *Original API/scrape response. Preserved for debugging and schema re-parsing.*
 
 ### C. The Application Pipeline
 
@@ -169,12 +182,23 @@ This section manages the dynamic lists of banned words and sensitivity settings.
 *   `enabled` (BOOLEAN)
 *   *Notes: This allows an organization to "subscribe" to multiple compliance packs (e.g., enabling both "Federal 2025" and "State of Texas").*
 
-### E. Performance & Views
+**11. `ingestion_logs`** *(new — Phase B)*
+*   `id` (UUID, PK)
+*   `source` (TEXT) - *Which adapter ran (e.g. 'grants_gov', 'ca_state')*
+*   `started_at` / `completed_at` (TIMESTAMP)
+*   `status` (ENUM: 'running', 'completed', 'failed')
+*   `grants_added`, `grants_updated`, `grants_skipped`, `funders_added` (INTEGER) - *Run counters*
+*   `error_message` (TEXT) - *Populated on failure*
+*   `triggered_by` (TEXT: 'manual', 'scheduled', 'admin_ui')
+*   *RLS: Readable by organization admins only. Written by ingest scripts via service role key.*
 
-**Indexes for Speed:**
-1.  **GIN Index on `grants.search_vector`**: Allows for lightning-fast keyword searching (e.g., "Find grants mentioning 'hydroponics'").
-2.  **HNSW Index on `grants.embedding`**: Enables fast approximate nearest neighbor search for AI matching (e.g., "Find grants mathematically similar to this Mission Statement").
-3.  **B-Tree Index on `grants.deadline`**: Crucial for filtering "expired" vs. "upcoming" grants.
+### E. Performance & Indexes
+
+1.  **GIN Index on `grants.search_vector`**: Lightning-fast keyword searching (e.g., "Find grants mentioning 'hydroponics'").
+2.  **HNSW Index on `grants.embedding`**: Fast approximate nearest-neighbor search for AI matching.
+3.  **B-Tree Index on `grants.deadline`**: Lifecycle filtering ("upcoming" vs "expired").
+4.  **Composite Index on `(grant_status, deadline)`**: Most common query pattern — active grants sorted by deadline.
+5.  **Unique Partial Index on `(source, external_id) WHERE external_id IS NOT NULL`**: Prevents duplicate ingestion of the same grant across re-runs.
 
 ---
 
@@ -206,14 +230,128 @@ Here is a proposed sprint-based plan to build the MVP.
     *   Refine the overall UI/UX, ensuring a responsive and professional look and feel.
     *   Conduct initial user testing on the core discovery flow.
 
-*   **Post-MVP Sprints:**
-    *   **Sprint 5:** Begin Phase 2 by implementing the "Draft with AI" feature.
-    *   **Sprint 6:** Build out the Grant Tracking Board from Phase 3.
-    *   **Future:** Begin work on the "Bootstrapped Data" strategy (Data Strategy Step 1 & 2) and eventually plan for full backend integration and user authentication.
+*   **Sprint 5: Real Data — Phase B1 (Federal + Structured APIs).**
+    *   Run updated `schema.sql` in Supabase to apply new columns and tables.
+    *   Build **Grants.gov adapter** (`server/ingest/grantsGov.js`): paginated `search2` calls, normalize to `grants`+`funders` schema, upsert via `source`+`external_id`.
+    *   Build **ingestion orchestrator**: Express route `POST /api/admin/ingest/:source`, writes to `ingestion_logs`.
+    *   Build basic **Admin Panel page** in app: "Run Ingestion" buttons per source, last-run status from `ingestion_logs`.
+    *   Update `Search.tsx` and `Dashboard.tsx` to query `grants` table (filtered to `grant_status = 'active'`) instead of importing `mockGrants.ts`.
+
+*   **Sprint 6: Real Data — Phase B1 continued (State + Foundation APIs).**
+    *   Build **California CKAN adapter** (`server/ingest/caState.js`).
+    *   Build **Ford Foundation adapter** (`server/ingest/fordFoundation.js`): paginate `/grant-api` JSON endpoint.
+    *   Build **Gates Foundation CSV importer** (`server/ingest/gatesFoundation.js`): parse bulk CSV download.
+    *   Add **lifecycle management**: nightly Express job to set `grant_status = 'expired'` where `deadline < now()`.
+    *   Enhance Admin Panel: per-source last-run timestamps, counts, error display.
+
+*   **Sprint 7: Real Data — Phase B2 (Master Grantmaker List + 990-PF).**
+    *   Build **IRS 990-PF funder seeder**: call GivingTuesday 990 API or parse IRS XML to seed `funders` table with EIN, name, `annual_giving_usd`.
+    *   Manually flag top 50 funders with `has_grant_database = true` and `grant_database_url`.
+    *   Build scrapers for top structured-DB foundations (Walton, Kellogg, Packard, Carnegie, Rockefeller, Kresge) as individual adapters.
+    *   Add **Supabase CLI** as dev dependency (`supabase: ^2.x`); add `npm run db:diff` script for schema drift detection.
+
+*   **Sprint 8: Phase 2 — AI-Assisted Application Generation.**
+    *   Implement the "Draft with AI" feature (previously Sprint 5).
+    *   Advanced Gemini prompts for grant-specific question answering.
+    *   Rich text editor for draft refinement.
+
+*   **Sprint 9+: Phase 3 — Tracking & Management.**
+    *   Kanban-style grant tracking board.
+    *   Deadline and reporting reminders.
 
 ---
 
-## 6. Technical Debt & Refactoring Backlog
+## 6. Phase B Data Ingestion Architecture
+
+### Overview
+
+The ingestion pipeline is a **modular adapter system** running server-side. Each data source has its own adapter script; a shared orchestrator handles deduplication, upsert, and logging. The admin panel in the app provides a UI to trigger runs and monitor status.
+
+```
+┌────────────────────────────────────────────────────┐
+│              Admin Panel (React page)              │
+│  [Run Grants.gov] [Run CA State] [Run Ford] ...    │
+│  Table: ingestion_logs (source, status, counts)    │
+└─────────────────────┬──────────────────────────────┘
+                      │ POST /api/admin/ingest/:source
+┌─────────────────────▼──────────────────────────────┐
+│         Ingestion Orchestrator (server.js)         │
+│  - Validates admin auth (service role key)         │
+│  - Creates ingestion_logs row (status: 'running')  │
+│  - Calls source adapter                            │
+│  - Deduplicates via source + external_id index     │
+│  - Upserts to grants + funders tables              │
+│  - Updates ingestion_logs row (completed/failed)   │
+└──────┬──────────┬──────────┬──────────┬────────────┘
+       ▼          ▼          ▼          ▼
+  Grants.gov   CA State   Ford API  Gates CSV
+   Adapter     Adapter    Adapter   Adapter
+  (search2)   (CKAN API) (/grant-  (bulk CSV)
+                           api)
+```
+
+### Source Adapters (Phase B1)
+
+| Adapter | Source | Auth | Data |
+|---------|--------|------|------|
+| `grantsGov.js` | `api.grants.gov/v1/api/search2` | None | All active federal opportunities |
+| `simplerGrantsGov.js` | `api.simpler.grants.gov` | Free API key | Richer federal data (min/max award, applicant types) |
+| `caState.js` | `data.ca.gov` CKAN API | None | California state grants, daily updates |
+| `fordFoundation.js` | `fordfoundation.org/grant-api` | None | ~6,159 Ford grants (paginated JSON) |
+| `gatesFoundation.js` | CSV download | None | All committed Gates grants (bulk import) |
+
+### Source Adapters (Phase B2)
+
+| Adapter | Source | Notes |
+|---------|--------|-------|
+| `irs990pf.js` | GivingTuesday 990 API / IRS XML | Seeds `funders` table with ~159K grantmakers |
+| `waltonFamily.js` | waltonfamilyfoundation.org | Structured grant DB, scrapeable |
+| `kellogg.js` | wkkf.org/awarded-grants | Structured grant DB |
+| `packard.js` | packard.org | Since 2015 |
+| `carnegie.js` | carnegie.org/grants | Since 2004 |
+| `rockefeller.js` | rockefellerfoundation.org | Past 5 years |
+
+### Deduplication Strategy
+
+Every grant record has a `source` + `external_id` pair. A **unique partial index** (`WHERE external_id IS NOT NULL`) ensures re-running an adapter never creates duplicates — it upserts instead. Manually-entered grants use `source = 'manual'` with `external_id = NULL`, which is excluded from the unique constraint.
+
+### Lifecycle Management
+
+A scheduled job (or manually triggered admin action) runs:
+```sql
+UPDATE grants SET grant_status = 'expired'
+WHERE deadline < now() AND grant_status = 'active';
+```
+All user-facing queries filter on `grant_status = 'active'` so expired grants never appear in search or recommendations.
+
+### Master Grantmaker List Strategy
+
+1. Seed `funders` from IRS 990-PF data → ~159K US grantmaking organizations with EIN and `annual_giving_usd`
+2. Sort by `annual_giving_usd` DESC to identify highest-value targets
+3. Manually or semi-automatically flag `has_grant_database = true` and set `grant_database_url` for top 200–500 funders
+4. Build scrapers incrementally, prioritizing foundations with structured/JSON grant listings
+5. Track scraping coverage in the admin panel
+
+### Supabase CLI for Schema Drift Detection
+
+Install as a dev dependency:
+```bash
+npm install --save-dev supabase
+npx supabase login
+npx supabase link --project-ref <your-project-ref>
+```
+
+Then at any time:
+```bash
+npm run db:diff    # → npx supabase db diff --schema public
+npm run db:dump    # → npx supabase db dump --schema public > supabase/schema_live.sql
+```
+
+This allows us to detect drift between `schema.sql` (source of truth) and what's actually deployed in Supabase, catching any manual changes made directly in the Supabase dashboard.
+
+---
+
+## 7. Technical Debt & Refactoring Backlog
 
 Items identified during code review (Feb 2026). Ordered by priority.
 
@@ -227,7 +365,7 @@ Items identified during code review (Feb 2026). Ordered by priority.
 
 4.  **Move `@google/genai` to server-only dependency.** It's currently in the top-level `dependencies` and gets resolved during client builds even though it's only used in `server.js`. Consider a separate `server/package.json` or Vite `external` config.
 
-5.  **Eliminate `complianceList` duplication.** `data/complianceList.ts` and `data/complianceList.js` contain identical data because `server.js` can't import TypeScript. Resolve by either: compiling the server with `tsx`/`tsup`, or using a shared `.json` file imported by both.
+5.  **Eliminate `complianceList` duplication.** `data/complianceList.ts` and `data/complianceList.js` contain identical data because `server.js` can't import TypeScript. The long-term fix is to migrate the hardcoded list into the `compliance_packs` + `compliance_rules` tables (now in schema) and have `server.js` fetch it from Supabase at startup. Short-term: use a shared `.json` file or compile the server with `tsx`/`tsup`.
 
 ### Functionality
 
