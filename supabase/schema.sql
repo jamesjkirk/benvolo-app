@@ -44,8 +44,21 @@ create table if not exists profiles (
   full_name text,
   email text,
   role text default 'editor',
-  organization_id uuid references organizations(id)
+  organization_id uuid references organizations(id),
+  -- platform_role distinguishes Benvolo staff (platform_admin) from regular users.
+  -- 'platform_admin' grants access to the ingestion pipeline and ingestion_logs.
+  -- This is NEVER set via the app UI — only granted manually in the DB by the team.
+  -- org-level permissions (admin/editor/viewer) are managed separately in organization_members.
+  platform_role text check (platform_role in ('user', 'platform_admin')) default 'user' not null
 );
+
+-- Safely add platform_role if the table already exists
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_name = 'profiles' and column_name = 'platform_role') then
+    alter table profiles add column platform_role text check (platform_role in ('user', 'platform_admin')) default 'user' not null;
+  end if;
+end $$;
 
 -- Organization Members (Junction Table for M:N)
 create table if not exists organization_members (
@@ -437,16 +450,13 @@ create policy "Users can manage own compliance settings" on organization_complia
   organization_id in (select organization_id from profiles where id = auth.uid())
 );
 
--- Ingestion Logs: readable only by organization admins
+-- Ingestion Logs: readable only by platform admins (Benvolo staff)
 -- Ingest scripts bypass RLS entirely via the service role key
 drop policy if exists "Admins can view ingestion logs" on ingestion_logs;
 create policy "Admins can view ingestion logs" on ingestion_logs for select to authenticated using (
   exists (
-    select 1 from organization_members om
-    join profiles p on p.organization_id = om.organization_id
-    where p.id = auth.uid()
-      and om.user_id = auth.uid()
-      and om.role = 'admin'
+    select 1 from profiles
+    where id = auth.uid() and platform_role = 'platform_admin'
   )
 );
 

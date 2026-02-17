@@ -18,16 +18,20 @@ try {
         <App />
       </React.StrictMode>
     );
-} catch (error: any) {
+} catch (error: unknown) {
     console.error("React Mount Error:", error);
     const errorDisplay = document.getElementById('global-error-display');
     if (errorDisplay) {
         errorDisplay.style.display = 'block';
-        errorDisplay.innerHTML += `
-            <div style="margin-top: 20px;">
-                <strong>React Mount Error:</strong>
-                <pre>${error.message}\n${error.stack}</pre>
-            </div>
-        `;
+        const container = document.createElement('div');
+        container.style.marginTop = '20px';
+        const label = document.createElement('strong');
+        label.textContent = 'React Mount Error:';
+        const pre = document.createElement('pre');
+        const message = error instanceof Error ? `${error.message}\n${error.stack ?? ''}` : String(error);
+        pre.textContent = message;
+        container.appendChild(label);
+        container.appendChild(pre);
+        errorDisplay.appendChild(container);
     }
 }

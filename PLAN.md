@@ -84,6 +84,13 @@ We separate "Users" (logins) from "Organizations" (profiles). This allows for fu
 *   `full_name` (VARCHAR)
 *   `created_at` (TIMESTAMP)
 
+**`profiles`** *(Supabase auth bridge)*
+*   `id` (UUID, PK, FK -> auth.users)
+*   `full_name`, `email` (VARCHAR)
+*   `role` (VARCHAR, default 'editor') - *Legacy field; org-level role now in `organization_members`*
+*   `organization_id` (FK -> organizations) - *Primary org shortcut*
+*   `platform_role` (ENUM: 'user', 'platform_admin') - *Platform-level privilege. 'platform_admin' = Benvolo staff; grants access to ingestion pipeline and ingestion_logs. Never set via app UI — granted manually in DB only.*
+
 **2. `organizations`**
 *   `id` (UUID, PK)
 *   `name` (VARCHAR)
@@ -255,9 +262,15 @@ Here is a proposed sprint-based plan to build the MVP.
     *   Advanced Gemini prompts for grant-specific question answering.
     *   Rich text editor for draft refinement.
 
-*   **Sprint 9+: Phase 3 — Tracking & Management.**
+*   **Sprint 9: Pre-Launch — Monetization, Notifications & Team Features.**
+    *   **Stripe integration:** Add `subscription_tier` to `organizations` table. Implement Stripe Checkout for Free/Pro/Team tiers. Supabase Edge Function to sync subscription state. Enforce feature limits by tier.
+    *   **Email notifications:** Integrate Resend or SendGrid. Send deadline reminders (7-day, 1-day), new matching grant alerts, pipeline status change emails. Use Supabase Edge Functions or a scheduled server job.
+    *   **Team invite UI:** Allow org admins to invite members by email. Wire up `organization_members` role management (currently schema-only). Add role assignment UI in Settings.
+    *   **Export:** AI-generated drafts exportable to `.docx`. Pipeline data exportable as CSV.
+
+*   **Sprint 10+: Phase 3 — Tracking & Management.**
     *   Kanban-style grant tracking board.
-    *   Deadline and reporting reminders.
+    *   Deadline and reporting calendar view.
 
 ---
 
@@ -351,7 +364,53 @@ This allows us to detect drift between `schema.sql` (source of truth) and what's
 
 ---
 
-## 7. Technical Debt & Refactoring Backlog
+## 7. Product & Monetization Roadmap
+
+> See `COMPETITIVE_ANALYSIS.md` for full competitor profiles, pricing landscape, and feature matrix.
+
+### Competitive Positioning
+
+Benvolo targets the gap between cheap writing-only tools ($20–30/month) and expensive full-lifecycle platforms ($179–499/month). Our differentiators:
+- **Compliance packs** — granular banned-word checking with alternatives, multi-pack subscriptions. No direct competitor does this well.
+- **Open data strategy** — free public APIs + 990-PF data avoids $6K+/year Candid costs at the Phase B stage.
+- **Full lifecycle at mid-market price** — discovery + writing + tracking + compliance in one product.
+
+### Pricing Tiers
+
+| Tier | Price | Key Limits | Target User |
+|------|-------|------------|-------------|
+| **Free** | $0 | 5 saved grants, 2 AI drafts/month | Acquisition / trial |
+| **Pro** | $39/month per user | Unlimited search, matching, drafting, pipeline, compliance packs | Individual grant seekers, small nonprofits |
+| **Team** | $149/month flat (3 seats) + $15/additional seat | Everything in Pro + team invites, role management, admin dashboard | Mid-size nonprofits, grant consultants |
+| **Enterprise** | Custom | Everything in Team + SSO, white-labeling, API access | Universities, hospital systems, large foundations |
+
+**Implementation:** Stripe Checkout. Add `subscription_tier` (enum: 'free', 'pro', 'team', 'enterprise') to `organizations` table. Supabase Edge Function syncs Stripe webhook → DB. Frontend checks tier before unlocking features.
+
+### Admin & Role Management
+
+Two distinct privilege levels:
+
+1. **Platform admin** (`platform_role = 'platform_admin'` on `profiles`) — Benvolo staff. Access to ingestion pipeline, `ingestion_logs`, system-wide settings. Granted manually in DB, never via UI.
+2. **Org admin** (`role = 'admin'` on `organization_members`) — per-organization admin. Can invite team members, manage roles, view org-level ingestion status.
+
+Regular users have `platform_role = 'user'` (default). The ingestion admin panel is only visible to `platform_admin` users.
+
+### Feature Gaps vs. Competitors (Pre-Launch Checklist)
+
+Items table stakes for a paid product:
+
+- [ ] **Email notifications** — deadline reminders (7-day, 1-day), new match alerts (Sprint 9)
+- [ ] **Stripe payment integration** — Free/Pro/Team tiers with entitlement enforcement (Sprint 9)
+- [ ] **Team invite UI** — invite by email, assign roles (Sprint 9)
+- [ ] **Export** — AI drafts to `.docx`, pipeline to CSV (Sprint 9)
+- [ ] **Free trial / freemium tier** — gated by `subscription_tier` (Sprint 9)
+- [ ] **Error boundary** — currently any render error crashes the entire app (Sprint 5)
+- [ ] **Smart Content Library** — feed previous `application_drafts` as Gemini context (Sprint 8)
+- [ ] **Funder intelligence** — use ingested 990-PF data for historical giving reports (Phase 4)
+
+---
+
+## 8. Technical Debt & Refactoring Backlog
 
 Items identified during code review (Feb 2026). Ordered by priority.
 
@@ -373,10 +432,26 @@ Items identified during code review (Feb 2026). Ordered by priority.
 
 7.  **Handle or remove the `urls` parameter.** `GrantDraftingModal` collects URLs from the user and sends them to `/api/generate-draft`, but `server.js` never includes them in the Gemini prompt. Either fetch/summarize the URL content server-side and inject it, or remove the URL input UI.
 
+### Security
+
+8.  **XSS in `index.tsx`.** ✅ *Fixed Feb 2026.* `error.message` and `error.stack` were being set via `innerHTML`, allowing script injection if an error message contained HTML. Replaced with `textContent` assignment.
+
+9.  **Typed error handling.** Five instances of `catch (error: any)` across `App.tsx`, `Auth.tsx`, `Onboarding.tsx`, `index.tsx`. Replace with `catch (error: unknown)` and use a type guard helper (`isError(e)`).
+
+10. **Add React Error Boundary.** Any unhandled render error currently crashes the entire app with a blank screen. Wrap the app in an `<ErrorBoundary>` component that shows a friendly fallback UI.
+
 ### Code Quality
 
-8.  **Extract `ScoreBadge` from Dashboard.** The component is defined inside the Dashboard render body and gets re-created every render. Move it to its own file or at minimum outside the parent component.
+11. **Extract `<GrantCard>` component.** The grant card UI is copy-pasted across `Dashboard.tsx`, `Search.tsx`, and `SavedGrants.tsx`. This is the highest-priority DRY violation — it will become critical to fix before Sprint 5 when all three components switch from mock data to Supabase queries.
 
-9.  **Trim data sent to API.** `Dashboard` sends the full `OrganizationProfile` object (including `id`, `annual_income`, etc.) to `/api/match-grants`. The server only uses `mission_statement`, `activities`, and `emphasize_keywords`. Send only what's needed.
+12. **Extract `ScoreBadge` from Dashboard.** The component is defined inside the Dashboard render body and gets re-created every render. Move it out or into the `<GrantCard>` component.
 
-10. **Clean up minor lint.** Remove leftover `// FIX:` comment in `Header.tsx:4`. Evaluate whether `emphasize_keywords` should be `string[]` instead of `string` (currently stored and sent as comma-separated text).
+13. **Extract shared form input styles.** Input/label styling repeated across `Settings.tsx`, `UserProfile.tsx`, and `Onboarding.tsx`. Candidate for a `<FormField>` wrapper component.
+
+14. **Trim data sent to API.** `Dashboard` sends the full `OrganizationProfile` object to `/api/match-grants`. The server only uses `mission_statement`, `activities`, and `emphasize_keywords`. Send only what's needed.
+
+15. **Add ESLint + Prettier.** No linting configured. Add `eslint`, `eslint-plugin-react`, `eslint-plugin-react-hooks`, `@typescript-eslint/eslint-plugin`, and `prettier`. Prevents accumulation of further code quality debt.
+
+16. **Enable TypeScript strict mode.** `tsconfig.json` does not set `"strict": true`. Enabling it will surface hidden type errors and prevent future bugs.
+
+17. **Clean up minor lint.** Remove leftover `// FIX:` comment in `Header.tsx:4`. Evaluate whether `emphasize_keywords` should be `string[]` instead of `string` (currently stored and sent as comma-separated text).
