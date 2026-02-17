@@ -19,7 +19,16 @@ create table if not exists organizations (
   name text not null,
   mission_statement text,
   activities text,
-  org_type text check (org_type in ('non-profit', 'small-business', 'research-institution', 'other')),
+  org_type text check (org_type in (
+    'non-profit',             -- 501c3 / 501c4 organizations
+    'social-enterprise',      -- B-corps, hybrid mission/profit models
+    'small-business',         -- general SMB (SBA-defined)
+    'tech-startup',           -- early-stage tech (SBIR/STTR eligible)
+    'biotech-life-sciences',  -- drug dev, diagnostics, medical devices (NIH/DOD)
+    'research-institution',   -- universities, national labs, think tanks
+    'government-entity',      -- municipalities, counties, tribal organizations
+    'other'
+  )),
   annual_income numeric,
   emphasize_keywords text[],
   avoid_keywords text[],
@@ -43,6 +52,8 @@ create table if not exists profiles (
   id uuid references auth.users on delete cascade primary key,
   full_name text,
   email text,
+  job_title text,       -- e.g. "Grants Manager", "Principal Investigator" — used in AI drafts
+  org_size text,        -- bucketed: '1' | '2-10' | '11-50' | '51-200' | '201+' — used for eligibility filtering
   role text default 'editor',
   organization_id uuid references organizations(id),
   -- platform_role distinguishes Benvolo staff (platform_admin) from regular users.
@@ -52,12 +63,53 @@ create table if not exists profiles (
   platform_role text check (platform_role in ('user', 'platform_admin')) default 'user' not null
 );
 
--- Safely add platform_role if the table already exists
+-- Safely add new profiles columns if the table already exists
 do $$
 begin
   if not exists (select 1 from information_schema.columns where table_name = 'profiles' and column_name = 'platform_role') then
     alter table profiles add column platform_role text check (platform_role in ('user', 'platform_admin')) default 'user' not null;
   end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'profiles' and column_name = 'job_title') then
+    alter table profiles add column job_title text;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'profiles' and column_name = 'org_size') then
+    alter table profiles add column org_size text;
+  end if;
+end $$;
+
+-- Expand org_type CHECK constraint on organizations to include the full set of org types.
+-- We drop the old constraint (if it exists) and add the new one.
+-- Safe to re-run: the DO block checks before dropping.
+do $$
+begin
+  -- Drop the old narrow constraint if present
+  if exists (
+    select 1 from information_schema.table_constraints
+    where table_name = 'organizations'
+      and constraint_type = 'CHECK'
+      and constraint_name like '%org_type%'
+  ) then
+    alter table organizations drop constraint if exists organizations_org_type_check;
+  end if;
+
+  -- Add the updated constraint (covers existing 4 values + 4 new ones)
+  -- This is idempotent: Postgres names the constraint deterministically.
+  -- If it fails with "already exists", it means the new constraint is already applied.
+  begin
+    alter table organizations add constraint organizations_org_type_check
+      check (org_type in (
+        'non-profit',
+        'social-enterprise',
+        'small-business',
+        'tech-startup',
+        'biotech-life-sciences',
+        'research-institution',
+        'government-entity',
+        'other'
+      ));
+  exception when duplicate_object then
+    null; -- constraint already up to date, do nothing
+  end;
 end $$;
 
 -- Organization Members (Junction Table for M:N)
