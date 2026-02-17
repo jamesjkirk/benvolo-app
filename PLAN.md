@@ -356,11 +356,19 @@ npx supabase link --project-ref <your-project-ref>
 
 Then at any time:
 ```bash
-npm run db:diff    # → npx supabase db diff --schema public
-npm run db:dump    # → npx supabase db dump --schema public > supabase/schema_live.sql
+npm run db:diff    # → npx supabase db diff --schema public  (requires Docker)
+npm run db:dump    # → npx supabase db dump --schema public  (requires Docker)
 ```
 
-This allows us to detect drift between `schema.sql` (source of truth) and what's actually deployed in Supabase, catching any manual changes made directly in the Supabase dashboard.
+**Note:** `db diff` and `db dump` require Docker Desktop for their shadow database. Without Docker, use `inspect` commands instead — these connect directly to the live DB with no Docker dependency:
+
+```bash
+npx supabase inspect db table-stats --linked   # live table sizes + row counts
+npx supabase inspect db index-stats --linked   # index usage
+npx supabase inspect db db-stats --linked      # cache hit rates, DB size
+```
+
+These allow verifying live DB state against `schema.sql` without Docker.
 
 ---
 
@@ -388,12 +396,31 @@ Benvolo targets the gap between cheap writing-only tools ($20–30/month) and ex
 
 ### Admin & Role Management
 
-Two distinct privilege levels:
+**Two distinct privilege levels:**
 
 1. **Platform admin** (`platform_role = 'platform_admin'` on `profiles`) — Benvolo staff. Access to ingestion pipeline, `ingestion_logs`, system-wide settings. Granted manually in DB, never via UI.
-2. **Org admin** (`role = 'admin'` on `organization_members`) — per-organization admin. Can invite team members, manage roles, view org-level ingestion status.
+2. **Org admin** (`role = 'admin'` on `organization_members`) — per-organization admin. Can invite team members, manage roles, view org-level settings.
 
 Regular users have `platform_role = 'user'` (default). The ingestion admin panel is only visible to `platform_admin` users.
+
+**Per-org roles — already designed in, needs UI:**
+
+The `organization_members` table stores `(organization_id, user_id, role)` with a unique constraint on the pair. This means a user can already have **different roles at different organizations** at the schema level — e.g., a grant consultant can be `admin` at their own org and `viewer` at three client orgs simultaneously. This is the correct multi-tenant design and mirrors how Instrumentl handles "collaborator seats."
+
+The `profiles.role` column is a legacy MVP field that doesn't specify which org it belongs to. It should be **deprecated** in a future sprint in favour of `organization_members` as the sole source of org-level role truth.
+
+**Roles implementation — text constraints vs. a roles table:**
+
+All roles are currently stored as text with CHECK constraints. This is appropriate for now. A dedicated `roles` lookup table is worth considering when:
+- Enterprise tier customers need **custom roles** not in the current set
+- Role metadata (display names, permission bitmasks, descriptions) needs to be stored
+- The number of distinct roles grows beyond ~6
+
+Until then, the text + CHECK approach is simpler, faster (no join), and sufficient. This is a **Phase 4 / Enterprise tier upgrade**.
+
+**Current role values:**
+- `platform_role`: `'user'` (default) | `'platform_admin'` (Benvolo staff only, set manually in DB)
+- `organization_members.role`: `'admin'` | `'editor'` | `'viewer'`
 
 ### Feature Gaps vs. Competitors (Pre-Launch Checklist)
 
@@ -454,4 +481,6 @@ Items identified during code review (Feb 2026). Ordered by priority.
 
 16. **Enable TypeScript strict mode.** `tsconfig.json` does not set `"strict": true`. Enabling it will surface hidden type errors and prevent future bugs.
 
-17. **Clean up minor lint.** Remove leftover `// FIX:` comment in `Header.tsx:4`. Evaluate whether `emphasize_keywords` should be `string[]` instead of `string` (currently stored and sent as comma-separated text).
+17. **Deprecate `profiles.role`.** The `role` column on `profiles` is a legacy single-org assumption. Now that `organization_members` stores per-org roles correctly, `profiles.role` is ambiguous and unused. Remove it in a future migration once the team invite UI (Sprint 9) is live and `organization_members` is the confirmed source of truth.
+
+18. **Clean up minor lint.** Remove leftover `// FIX:` comment in `Header.tsx:4`. Evaluate whether `emphasize_keywords` should be `string[]` instead of `string` (currently stored and sent as comma-separated text).
