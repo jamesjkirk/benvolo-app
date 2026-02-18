@@ -110,8 +110,7 @@ export default function App() {
           .from('pipeline_entries')
           .select('grant_id')
           .eq('organization_id', orgId)
-          .eq('status', 'saved')
-          .is('deleted_at', null);
+          .eq('status', 'saved');
 
         if (savedGrantsError) throw savedGrantsError;
         setSavedGrantIds(savedGrantsData.map(item => item.grant_id));
@@ -192,8 +191,7 @@ export default function App() {
         .from('pipeline_entries')
         .update({ deleted_at: new Date().toISOString(), updated_by: session?.user?.id })
         .eq('organization_id', organizationProfile.id)
-        .eq('grant_id', grantId)
-        .is('deleted_at', null);
+        .eq('grant_id', grantId);
 
       if (error) {
         toast.error("Failed to unsave grant.");
@@ -288,7 +286,7 @@ export default function App() {
   if (!session) {
     return (
         <>
-            <Toaster richColors position="top-right" />
+            <Toaster richColors position="top-right" duration={5000} />
             <Auth />
         </>
     );
@@ -311,7 +309,7 @@ export default function App() {
   if (session && !organizationProfile) {
     return (
         <>
-            <Toaster richColors position="top-right" />
+            <Toaster richColors position="top-right" duration={5000} />
             <Onboarding userId={session.user.id} onComplete={fetchData} />
         </>
     );
@@ -327,7 +325,7 @@ export default function App() {
 
   return (
     <>
-      <Toaster richColors position="top-right" />
+      <Toaster richColors position="top-right" duration={5000} />
       <div className="h-screen flex flex-col bg-background">
         <Header
           profile={organizationProfile}
