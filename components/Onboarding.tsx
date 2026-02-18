@@ -114,6 +114,14 @@ const Onboarding: React.FC<OnboardingProps> = ({ userId, onComplete }) => {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+      <div className="absolute top-4 right-4">
+        <button
+          onClick={() => supabase.auth.signOut()}
+          className="text-sm text-slate-400 hover:text-slate-600"
+        >
+          Sign out
+        </button>
+      </div>
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
         <div className="flex justify-center">
             <BenvoloLogo className="h-12 w-auto" />

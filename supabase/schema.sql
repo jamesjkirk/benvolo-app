@@ -573,6 +573,19 @@ alter table ingestion_logs enable row level security;
 -- All SELECT policies filter deleted_at IS NULL for regular users.
 -- Platform admin override policies (Section 11) allow full access including soft-deleted rows.
 
+-- Helper function: check platform_role without triggering RLS on profiles (avoids infinite recursion)
+create or replace function public.is_platform_admin()
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles where id = auth.uid() and platform_role = 'platform_admin'
+  );
+$$;
+
 -- Profiles
 drop policy if exists "Users can see own profile" on profiles;
 create policy "Users can see own profile" on profiles for select to authenticated using (
@@ -733,10 +746,7 @@ create policy "Users can manage own compliance settings" on organization_complia
 -- Ingest scripts bypass RLS entirely via the service role key
 drop policy if exists "Admins can view ingestion logs" on ingestion_logs;
 create policy "Admins can view ingestion logs" on ingestion_logs for select to authenticated using (
-  exists (
-    select 1 from profiles
-    where id = auth.uid() and platform_role = 'platform_admin'
-  )
+  is_platform_admin()
 );
 
 -- ============================================================
@@ -747,58 +757,58 @@ create policy "Admins can view ingestion logs" on ingestion_logs for select to a
 
 drop policy if exists "Platform admins full access organizations" on organizations;
 create policy "Platform admins full access organizations" on organizations for all to authenticated
-  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
-  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+  using  (is_platform_admin())
+  with check (is_platform_admin());
 
 drop policy if exists "Platform admins full access profiles" on profiles;
 create policy "Platform admins full access profiles" on profiles for all to authenticated
-  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
-  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+  using  (is_platform_admin())
+  with check (is_platform_admin());
 
 drop policy if exists "Platform admins full access organization_members" on organization_members;
 create policy "Platform admins full access organization_members" on organization_members for all to authenticated
-  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
-  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+  using  (is_platform_admin())
+  with check (is_platform_admin());
 
 drop policy if exists "Platform admins full access projects" on projects;
 create policy "Platform admins full access projects" on projects for all to authenticated
-  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
-  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+  using  (is_platform_admin())
+  with check (is_platform_admin());
 
 drop policy if exists "Platform admins full access funders" on funders;
 create policy "Platform admins full access funders" on funders for all to authenticated
-  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
-  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+  using  (is_platform_admin())
+  with check (is_platform_admin());
 
 drop policy if exists "Platform admins full access grants" on grants;
 create policy "Platform admins full access grants" on grants for all to authenticated
-  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
-  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+  using  (is_platform_admin())
+  with check (is_platform_admin());
 
 drop policy if exists "Platform admins full access pipeline_entries" on pipeline_entries;
 create policy "Platform admins full access pipeline_entries" on pipeline_entries for all to authenticated
-  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
-  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+  using  (is_platform_admin())
+  with check (is_platform_admin());
 
 drop policy if exists "Platform admins full access application_drafts" on application_drafts;
 create policy "Platform admins full access application_drafts" on application_drafts for all to authenticated
-  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
-  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+  using  (is_platform_admin())
+  with check (is_platform_admin());
 
 drop policy if exists "Platform admins full access compliance_packs" on compliance_packs;
 create policy "Platform admins full access compliance_packs" on compliance_packs for all to authenticated
-  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
-  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+  using  (is_platform_admin())
+  with check (is_platform_admin());
 
 drop policy if exists "Platform admins full access compliance_rules" on compliance_rules;
 create policy "Platform admins full access compliance_rules" on compliance_rules for all to authenticated
-  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
-  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+  using  (is_platform_admin())
+  with check (is_platform_admin());
 
 drop policy if exists "Platform admins full access ingestion_logs" on ingestion_logs;
 create policy "Platform admins full access ingestion_logs" on ingestion_logs for all to authenticated
-  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
-  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+  using  (is_platform_admin())
+  with check (is_platform_admin());
 
 -- ============================================================
 -- 12. Auth Trigger — Create Profile on Signup

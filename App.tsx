@@ -110,7 +110,8 @@ export default function App() {
           .from('pipeline_entries')
           .select('grant_id')
           .eq('organization_id', orgId)
-          .eq('status', 'saved');
+          .eq('status', 'saved')
+          .is('deleted_at', null);
 
         if (savedGrantsError) throw savedGrantsError;
         setSavedGrantIds(savedGrantsData.map(item => item.grant_id));
@@ -191,7 +192,8 @@ export default function App() {
         .from('pipeline_entries')
         .update({ deleted_at: new Date().toISOString(), updated_by: session?.user?.id })
         .eq('organization_id', organizationProfile.id)
-        .eq('grant_id', grantId);
+        .eq('grant_id', grantId)
+        .is('deleted_at', null);
 
       if (error) {
         toast.error("Failed to unsave grant.");
@@ -203,7 +205,10 @@ export default function App() {
       setSavedGrantIds(prev => [...prev, grantId]);
       const { error } = await supabase
         .from('pipeline_entries')
-        .insert({ organization_id: organizationProfile.id, grant_id: grantId, status: 'saved' });
+        .upsert(
+          { organization_id: organizationProfile.id, grant_id: grantId, status: 'saved', deleted_at: null },
+          { onConflict: 'organization_id,grant_id' }
+        );
 
       if (error) {
         toast.error("Failed to save grant.");
