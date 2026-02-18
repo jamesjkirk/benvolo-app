@@ -2,19 +2,13 @@ import React, { useState } from 'react';
 import type { OrganizationProfile } from '../types';
 import { FEDERAL_COMPLIANCE_LIST_2025 } from '../data/complianceList';
 import { XIcon } from './icons';
+import { ORG_TYPE_OPTIONS, baseInputStyles as sharedInputStyles } from '../data/constants';
+import FormRow from './ui/FormRow';
 
 interface SettingsProps {
   initialProfile: OrganizationProfile;
   onSave: (profile: OrganizationProfile) => void;
 }
-
-const FormRow: React.FC<{ label: string; children: React.ReactNode, description?: string }> = ({ label, children, description }) => (
-  <div>
-    <label className="block text-sm font-medium text-slate-700">{label}</label>
-    <div className="mt-1">{children}</div>
-    {description && <p className="mt-1 text-xs text-slate-500">{description}</p>}
-  </div>
-);
 
 const Settings: React.FC<SettingsProps> = ({ initialProfile, onSave }) => {
   const [profile, setProfile] = useState<OrganizationProfile>({
@@ -100,10 +94,9 @@ const Settings: React.FC<SettingsProps> = ({ initialProfile, onSave }) => {
                 style={{ backgroundImage: `url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e")`, backgroundPosition: 'right 0.5rem center', backgroundRepeat: 'no-repeat', backgroundSize: '1.5em 1.5em', paddingRight: '2.5rem' }}
               >
                 <option value="">Select a type</option>
-                <option value="non-profit">Non-Profit</option>
-                <option value="small-business">Small Business</option>
-                <option value="research-institution">Research Institution</option>
-                <option value="other">Other</option>
+                {ORG_TYPE_OPTIONS.map(({ value, label }) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
               </select>
             </FormRow>
 

@@ -1,18 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import type { OrganizationProfile, UserProfile } from '../types';
-// FIX: Corrected the import path for the View type to use the central types.ts file.
 import type { View } from '../types';
-import { BenvoloLogo, SettingsIcon, ChevronDownIcon, MenuIcon, UserIcon } from './icons';
+import { BenvoloLogo, SettingsIcon, ChevronDownIcon, MenuIcon, UserIcon, ShieldIcon } from './icons';
 
 interface HeaderProps {
   profile: OrganizationProfile;
   userProfile?: UserProfile;
   setCurrentView: (view: View) => void;
   onMenuToggle: () => void;
+  platformRole?: 'user' | 'platform_admin';
 }
 
-const Header: React.FC<HeaderProps> = ({ profile, userProfile, setCurrentView, onMenuToggle }) => {
+const Header: React.FC<HeaderProps> = ({ profile, userProfile, setCurrentView, onMenuToggle, platformRole }) => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -37,6 +37,7 @@ const Header: React.FC<HeaderProps> = ({ profile, userProfile, setCurrentView, o
   };
 
   const displayName = userProfile?.full_name || userProfile?.email || 'My Profile';
+  const isPlatformAdmin = platformRole === 'platform_admin';
 
   return (
     <header className="bg-white border-b border-slate-200 shadow-sm z-30 relative">
@@ -44,7 +45,7 @@ const Header: React.FC<HeaderProps> = ({ profile, userProfile, setCurrentView, o
         <div className="flex items-center justify-between h-16">
           {/* Left side */}
           <div className="flex items-center">
-            <button 
+            <button
               className="mr-4 md:hidden p-1 rounded-md text-slate-500 hover:text-slate-700 hover:bg-slate-100 focus:outline-none"
               onClick={onMenuToggle}
               aria-label="Open menu"
@@ -67,9 +68,14 @@ const Header: React.FC<HeaderProps> = ({ profile, userProfile, setCurrentView, o
                 <UserIcon className="w-4 h-4 text-slate-600" />
               </div>
               <span className="text-sm font-medium text-slate-700 max-w-[150px] truncate">{displayName}</span>
+              {isPlatformAdmin && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide bg-violet-100 text-violet-700">
+                  Admin
+                </span>
+              )}
               <ChevronDownIcon className={`w-4 h-4 text-slate-500 transition-transform ${dropdownOpen ? 'rotate-180' : ''}`} />
             </button>
-            
+
             {dropdownOpen && (
               <div
                 className="origin-top-right absolute right-0 mt-2 w-56 rounded-md shadow-lg bg-white ring-1 ring-black ring-opacity-5 focus:outline-none z-10"
@@ -97,7 +103,20 @@ const Header: React.FC<HeaderProps> = ({ profile, userProfile, setCurrentView, o
                     <SettingsIcon className="w-4 h-4 mr-3 text-slate-400" />
                     Organization Profile
                   </button>
-                   <div className="border-t border-slate-100 my-1"></div>
+
+                  {/* Platform admin link */}
+                  {isPlatformAdmin && (
+                    <button
+                      onClick={() => handleNavClick('admin-organizations')}
+                      className="w-full text-left flex items-center px-4 py-2 text-sm text-violet-700 hover:bg-violet-50 transition-colors"
+                      role="menuitem"
+                    >
+                      <ShieldIcon className="w-4 h-4 mr-3 text-violet-500" />
+                      Admin Panel
+                    </button>
+                  )}
+
+                  <div className="border-t border-slate-100 my-1"></div>
                   <button
                     onClick={handleSignOut}
                     className="w-full text-left flex items-center px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors"

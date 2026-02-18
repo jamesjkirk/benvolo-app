@@ -17,6 +17,20 @@ import UserProfilePage from './components/UserProfile';
 import Header from './components/Header';
 import Sidebar from './components/Sidebar';
 
+// Org admin components
+import ProjectList from './components/org-admin/ProjectList';
+import TeamManagement from './components/org-admin/TeamManagement';
+
+// Platform admin components
+import AdminLayout from './components/admin/AdminLayout';
+import AdminOrganizations from './components/admin/AdminOrganizations';
+import AdminUsers from './components/admin/AdminUsers';
+import AdminGrants from './components/admin/AdminGrants';
+import AdminFunders from './components/admin/AdminFunders';
+import AdminCompliance from './components/admin/AdminCompliance';
+import AdminIngestion from './components/admin/AdminIngestion';
+import AdminAuditLog from './components/admin/AdminAuditLog';
+
 export default function App() {
   // State management
   const [session, setSession] = useState<Session | null>(null);
@@ -27,6 +41,7 @@ export default function App() {
   const [savedGrantIds, setSavedGrantIds] = useState<string[]>([]);
   const [currentView, setCurrentView] = useState<View>('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [orgMemberRole, setOrgMemberRole] = useState<'admin' | 'editor' | 'viewer' | null>(null);
 
   // Session handling effect
   useEffect(() => {
@@ -99,8 +114,19 @@ export default function App() {
 
         if (savedGrantsError) throw savedGrantsError;
         setSavedGrantIds(savedGrantsData.map(item => item.grant_id));
+
+        // Fetch current user's org membership role
+        const { data: memberData } = await supabase
+          .from('organization_members')
+          .select('role')
+          .eq('organization_id', orgId)
+          .eq('user_id', session.user.id)
+          .single();
+
+        setOrgMemberRole(memberData?.role ?? null);
       } else {
         setOrganizationProfile(null);
+        setOrgMemberRole(null);
       }
     } catch (error: any) {
       toast.error(error.message || 'Failed to load user data.');
@@ -160,9 +186,10 @@ export default function App() {
 
     if (isSaved) {
       setSavedGrantIds(prev => prev.filter(id => id !== grantId));
+      // Soft delete: set deleted_at instead of hard deleting
       const { error } = await supabase
         .from('pipeline_entries')
-        .delete()
+        .update({ deleted_at: new Date().toISOString(), updated_by: session?.user?.id })
         .eq('organization_id', organizationProfile.id)
         .eq('grant_id', grantId);
 
@@ -191,7 +218,16 @@ export default function App() {
     if (!organizationProfile || !userProfile) {
         return null;
     }
+
+    // Guard: platform admin views require platform_admin role
+    const isAdminView = currentView.startsWith('admin-');
+    if (isAdminView && userProfile.platform_role !== 'platform_admin') {
+      setCurrentView('dashboard');
+      return null;
+    }
+
     switch (currentView) {
+      // Core user views
       case 'dashboard':
         return <Dashboard profile={organizationProfile} savedGrantIds={savedGrantIds} onToggleSave={handleToggleSaveGrant} />;
       case 'search':
@@ -202,6 +238,29 @@ export default function App() {
         return <Settings initialProfile={organizationProfile} onSave={handleSaveProfile} />;
       case 'user-profile':
         return <UserProfilePage initialProfile={userProfile} onSave={handleSaveUserProfile} />;
+
+      // Org admin views
+      case 'org-projects':
+        return <ProjectList organizationId={organizationProfile.id!} userRole={orgMemberRole} userId={session?.user?.id ?? ''} />;
+      case 'org-team':
+        return <TeamManagement organizationId={organizationProfile.id!} currentUserRole={orgMemberRole} currentUserId={session?.user?.id ?? ''} />;
+
+      // Platform admin views (stubs wrapped in AdminLayout)
+      case 'admin-organizations':
+        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminOrganizations /></AdminLayout>;
+      case 'admin-users':
+        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminUsers /></AdminLayout>;
+      case 'admin-grants':
+        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminGrants /></AdminLayout>;
+      case 'admin-funders':
+        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminFunders /></AdminLayout>;
+      case 'admin-compliance':
+        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminCompliance /></AdminLayout>;
+      case 'admin-ingestion':
+        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminIngestion /></AdminLayout>;
+      case 'admin-audit-log':
+        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminAuditLog /></AdminLayout>;
+
       default:
         return <Dashboard profile={organizationProfile} savedGrantIds={savedGrantIds} onToggleSave={handleToggleSaveGrant} />;
     }
@@ -270,6 +329,7 @@ export default function App() {
           userProfile={userProfile}
           setCurrentView={setCurrentView}
           onMenuToggle={() => setIsSidebarOpen(!isSidebarOpen)}
+          platformRole={userProfile.platform_role}
         />
         <div className="flex-1 flex overflow-hidden">
           <Sidebar
@@ -277,6 +337,8 @@ export default function App() {
             setCurrentView={setCurrentView}
             isOpen={isSidebarOpen}
             onClose={() => setIsSidebarOpen(false)}
+            platformRole={userProfile.platform_role}
+            orgMemberRole={orgMemberRole}
           />
           <main className="flex-1 overflow-y-auto">
             {renderContent()}

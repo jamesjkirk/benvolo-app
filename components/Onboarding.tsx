@@ -2,23 +2,12 @@ import React, { useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { BenvoloLogo } from './icons';
 import { toast } from 'sonner';
+import { ORG_TYPE_OPTIONS, ORG_SIZE_OPTIONS } from '../data/constants';
 
 interface OnboardingProps {
   userId: string;
   onComplete: () => void;
 }
-
-// Org type options — keep in sync with organizations.org_type CHECK constraint in schema.sql
-const ORG_TYPE_OPTIONS = [
-  { value: 'non-profit',           label: 'Non-Profit (501c3 / 501c4)' },
-  { value: 'social-enterprise',    label: 'Social Enterprise / B-Corp' },
-  { value: 'small-business',       label: 'Small Business' },
-  { value: 'tech-startup',         label: 'Tech Startup (SBIR/STTR eligible)' },
-  { value: 'biotech-life-sciences',label: 'Biotech / Life Sciences' },
-  { value: 'research-institution', label: 'Research Institution / University' },
-  { value: 'government-entity',    label: 'Government / Tribal Entity' },
-  { value: 'other',                label: 'Other' },
-] as const;
 
 const Onboarding: React.FC<OnboardingProps> = ({ userId, onComplete }) => {
   const [step, setStep] = useState<1 | 2>(1);
@@ -220,11 +209,9 @@ const Onboarding: React.FC<OnboardingProps> = ({ userId, onComplete }) => {
                       className="mt-1 block w-full pl-3 pr-10 py-2 text-base border border-slate-300 focus:outline-none focus:ring-secondary focus:border-secondary sm:text-sm rounded-md"
                     >
                       <option value="">Select…</option>
-                      <option value="1">Just me</option>
-                      <option value="2-10">2–10</option>
-                      <option value="11-50">11–50</option>
-                      <option value="51-200">51–200</option>
-                      <option value="201+">201+</option>
+                      {ORG_SIZE_OPTIONS.map(({ value, label }) => (
+                        <option key={value} value={value}>{label}</option>
+                      ))}
                     </select>
                   </div>
                 </div>
