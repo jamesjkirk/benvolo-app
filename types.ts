@@ -1,10 +1,22 @@
 
+// ============================================================
+// Organization
+// ============================================================
+
 export interface OrganizationProfile {
   id?: string;
   name?: string;
   mission_statement?: string;
   activities?: string;
-  org_type?: 'non-profit' | 'small-business' | 'research-institution' | 'other';
+  org_type?:
+    | 'non-profit'
+    | 'social-enterprise'
+    | 'small-business'
+    | 'tech-startup'
+    | 'biotech-life-sciences'
+    | 'research-institution'
+    | 'government-entity'
+    | 'other';
   annual_income?: number;
   emphasize_keywords?: string;
 
@@ -14,15 +26,51 @@ export interface OrganizationProfile {
 
   // Legacy field
   avoid_keywords?: string;
+
+  // Audit / soft-delete
+  created_at?: string;
+  updated_at?: string;
+  updated_by?: string;
+  deleted_at?: string | null;
 }
+
+// ============================================================
+// User / Profile
+// ============================================================
 
 export interface UserProfile {
   id: string;
   full_name: string;
   email: string;
+  job_title?: string;
+  org_size?: string;
+  /** @deprecated — use organization_members.role instead */
   role: string;
   organization_id?: string;
+  platform_role: 'user' | 'platform_admin';
 }
+
+// ============================================================
+// Organization Members
+// ============================================================
+
+export interface OrganizationMember {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  role: 'admin' | 'editor' | 'viewer';
+  created_at?: string;
+  deleted_at?: string | null;
+  // Joined fields from profiles (populated via .select('*, profiles(full_name, email)'))
+  profiles?: {
+    full_name: string;
+    email: string;
+  };
+}
+
+// ============================================================
+// Projects
+// ============================================================
 
 export interface Project {
   id: string;
@@ -31,7 +79,14 @@ export interface Project {
   description: string;
   target_amount?: number;
   status: 'active' | 'archived' | 'completed';
+  created_at?: string;
+  updated_at?: string;
+  deleted_at?: string | null;
 }
+
+// ============================================================
+// Grants & Funders
+// ============================================================
 
 export interface Grant {
   id: string;
@@ -51,4 +106,25 @@ export interface GrantMatch extends Grant {
   match_reasoning: string;
 }
 
-export type View = 'dashboard' | 'search' | 'saved-grants' | 'settings' | 'user-profile';
+// ============================================================
+// Views / Routing
+// ============================================================
+
+export type View =
+  // Core user views
+  | 'dashboard'
+  | 'search'
+  | 'saved-grants'
+  | 'settings'
+  | 'user-profile'
+  // Org admin views
+  | 'org-projects'
+  | 'org-team'
+  // Platform admin views
+  | 'admin-organizations'
+  | 'admin-users'
+  | 'admin-grants'
+  | 'admin-funders'
+  | 'admin-compliance'
+  | 'admin-ingestion'
+  | 'admin-audit-log';

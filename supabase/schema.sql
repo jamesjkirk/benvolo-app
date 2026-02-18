@@ -332,7 +332,202 @@ create table if not exists ingestion_logs (
 );
 
 -- ============================================================
--- 7. Indexes
+-- 7. Soft Deletes + Audit Columns
+-- ============================================================
+-- Add deleted_at (soft delete), updated_at, updated_by to all content tables.
+-- NOT added to: organization_compliance_settings (junction), ingestion_logs (append-only).
+
+-- Helper: auto-set updated_at on every UPDATE
+create or replace function set_updated_at()
+returns trigger as $$
+begin
+  NEW.updated_at = now();
+  return NEW;
+end;
+$$ language plpgsql;
+
+-- Macro: add soft-delete + audit columns to a table (safe to re-run)
+-- Organizations
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_name = 'organizations' and column_name = 'deleted_at') then
+    alter table organizations add column deleted_at timestamptz;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'organizations' and column_name = 'updated_at') then
+    alter table organizations add column updated_at timestamptz default now();
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'organizations' and column_name = 'updated_by') then
+    alter table organizations add column updated_by uuid references auth.users(id);
+  end if;
+end $$;
+drop trigger if exists set_updated_at_organizations on organizations;
+create trigger set_updated_at_organizations before update on organizations
+  for each row execute function set_updated_at();
+
+-- Profiles
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_name = 'profiles' and column_name = 'deleted_at') then
+    alter table profiles add column deleted_at timestamptz;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'profiles' and column_name = 'updated_at') then
+    alter table profiles add column updated_at timestamptz default now();
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'profiles' and column_name = 'updated_by') then
+    alter table profiles add column updated_by uuid references auth.users(id);
+  end if;
+end $$;
+drop trigger if exists set_updated_at_profiles on profiles;
+create trigger set_updated_at_profiles before update on profiles
+  for each row execute function set_updated_at();
+
+-- Organization Members
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_name = 'organization_members' and column_name = 'deleted_at') then
+    alter table organization_members add column deleted_at timestamptz;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'organization_members' and column_name = 'updated_at') then
+    alter table organization_members add column updated_at timestamptz default now();
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'organization_members' and column_name = 'updated_by') then
+    alter table organization_members add column updated_by uuid references auth.users(id);
+  end if;
+end $$;
+drop trigger if exists set_updated_at_organization_members on organization_members;
+create trigger set_updated_at_organization_members before update on organization_members
+  for each row execute function set_updated_at();
+
+-- Projects
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_name = 'projects' and column_name = 'deleted_at') then
+    alter table projects add column deleted_at timestamptz;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'projects' and column_name = 'updated_at') then
+    alter table projects add column updated_at timestamptz default now();
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'projects' and column_name = 'updated_by') then
+    alter table projects add column updated_by uuid references auth.users(id);
+  end if;
+end $$;
+drop trigger if exists set_updated_at_projects on projects;
+create trigger set_updated_at_projects before update on projects
+  for each row execute function set_updated_at();
+
+-- Funders
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_name = 'funders' and column_name = 'deleted_at') then
+    alter table funders add column deleted_at timestamptz;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'funders' and column_name = 'updated_at') then
+    alter table funders add column updated_at timestamptz default now();
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'funders' and column_name = 'updated_by') then
+    alter table funders add column updated_by uuid references auth.users(id);
+  end if;
+end $$;
+drop trigger if exists set_updated_at_funders on funders;
+create trigger set_updated_at_funders before update on funders
+  for each row execute function set_updated_at();
+
+-- Grants
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'deleted_at') then
+    alter table grants add column deleted_at timestamptz;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'updated_at') then
+    alter table grants add column updated_at timestamptz default now();
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'updated_by') then
+    alter table grants add column updated_by uuid references auth.users(id);
+  end if;
+end $$;
+drop trigger if exists set_updated_at_grants on grants;
+create trigger set_updated_at_grants before update on grants
+  for each row execute function set_updated_at();
+
+-- Pipeline Entries (already has updated_at, just need deleted_at + updated_by)
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_name = 'pipeline_entries' and column_name = 'deleted_at') then
+    alter table pipeline_entries add column deleted_at timestamptz;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'pipeline_entries' and column_name = 'updated_by') then
+    alter table pipeline_entries add column updated_by uuid references auth.users(id);
+  end if;
+end $$;
+drop trigger if exists set_updated_at_pipeline_entries on pipeline_entries;
+create trigger set_updated_at_pipeline_entries before update on pipeline_entries
+  for each row execute function set_updated_at();
+
+-- Application Drafts
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_name = 'application_drafts' and column_name = 'deleted_at') then
+    alter table application_drafts add column deleted_at timestamptz;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'application_drafts' and column_name = 'updated_at') then
+    alter table application_drafts add column updated_at timestamptz default now();
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'application_drafts' and column_name = 'updated_by') then
+    alter table application_drafts add column updated_by uuid references auth.users(id);
+  end if;
+end $$;
+drop trigger if exists set_updated_at_application_drafts on application_drafts;
+create trigger set_updated_at_application_drafts before update on application_drafts
+  for each row execute function set_updated_at();
+
+-- Compliance Packs
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_name = 'compliance_packs' and column_name = 'deleted_at') then
+    alter table compliance_packs add column deleted_at timestamptz;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'compliance_packs' and column_name = 'updated_at') then
+    alter table compliance_packs add column updated_at timestamptz default now();
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'compliance_packs' and column_name = 'updated_by') then
+    alter table compliance_packs add column updated_by uuid references auth.users(id);
+  end if;
+end $$;
+drop trigger if exists set_updated_at_compliance_packs on compliance_packs;
+create trigger set_updated_at_compliance_packs before update on compliance_packs
+  for each row execute function set_updated_at();
+
+-- Compliance Rules
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_name = 'compliance_rules' and column_name = 'deleted_at') then
+    alter table compliance_rules add column deleted_at timestamptz;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'compliance_rules' and column_name = 'updated_at') then
+    alter table compliance_rules add column updated_at timestamptz default now();
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'compliance_rules' and column_name = 'updated_by') then
+    alter table compliance_rules add column updated_by uuid references auth.users(id);
+  end if;
+end $$;
+drop trigger if exists set_updated_at_compliance_rules on compliance_rules;
+create trigger set_updated_at_compliance_rules before update on compliance_rules
+  for each row execute function set_updated_at();
+
+-- Partial indexes for soft-delete filtering (only index active rows)
+create index if not exists organizations_active_idx on organizations(deleted_at) where deleted_at is null;
+create index if not exists profiles_active_idx on profiles(deleted_at) where deleted_at is null;
+create index if not exists organization_members_active_idx on organization_members(deleted_at) where deleted_at is null;
+create index if not exists projects_active_idx on projects(deleted_at) where deleted_at is null;
+create index if not exists funders_active_idx on funders(deleted_at) where deleted_at is null;
+create index if not exists grants_active_idx on grants(deleted_at) where deleted_at is null;
+create index if not exists pipeline_entries_active_idx on pipeline_entries(deleted_at) where deleted_at is null;
+create index if not exists application_drafts_active_idx on application_drafts(deleted_at) where deleted_at is null;
+create index if not exists compliance_packs_active_idx on compliance_packs(deleted_at) where deleted_at is null;
+create index if not exists compliance_rules_active_idx on compliance_rules(deleted_at) where deleted_at is null;
+
+-- ============================================================
+-- 8. Indexes
 -- ============================================================
 
 -- Full-text search on grants
@@ -373,29 +568,39 @@ alter table organization_compliance_settings enable row level security;
 alter table ingestion_logs enable row level security;
 
 -- ============================================================
--- 9. RLS Policies
+-- 10. RLS Policies (with soft-delete filters)
 -- ============================================================
+-- All SELECT policies filter deleted_at IS NULL for regular users.
+-- Platform admin override policies (Section 11) allow full access including soft-deleted rows.
 
 -- Profiles
 drop policy if exists "Users can see own profile" on profiles;
-create policy "Users can see own profile" on profiles for select to authenticated using (auth.uid() = id);
+create policy "Users can see own profile" on profiles for select to authenticated using (
+  deleted_at is null and auth.uid() = id
+);
 
 drop policy if exists "Users can update own profile" on profiles;
-create policy "Users can update own profile" on profiles for update to authenticated using (auth.uid() = id);
+create policy "Users can update own profile" on profiles for update to authenticated using (
+  deleted_at is null and auth.uid() = id
+);
 
 -- Organizations
 drop policy if exists "Users can see own org" on organizations;
 create policy "Users can see own org" on organizations for select to authenticated using (
-  id in (select organization_id from profiles where id = auth.uid())
-  or
-  id in (select organization_id from organization_members where user_id = auth.uid())
+  deleted_at is null
+  and (
+    id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
+    or id in (select organization_id from organization_members where user_id = auth.uid() and deleted_at is null)
+  )
 );
 
 drop policy if exists "Users can update own org" on organizations;
 create policy "Users can update own org" on organizations for update to authenticated using (
-  id in (select organization_id from profiles where id = auth.uid())
-  or
-  id in (select organization_id from organization_members where user_id = auth.uid() and role in ('admin', 'editor'))
+  deleted_at is null
+  and (
+    id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
+    or id in (select organization_id from organization_members where user_id = auth.uid() and role in ('admin', 'editor') and deleted_at is null)
+  )
 );
 
 drop policy if exists "Users can insert organization" on organizations;
@@ -404,64 +609,85 @@ create policy "Users can insert organization" on organizations for insert to aut
 -- Organization Members
 drop policy if exists "Users can view members of their orgs" on organization_members;
 create policy "Users can view members of their orgs" on organization_members for select to authenticated using (
-  organization_id in (select organization_id from profiles where id = auth.uid())
+  deleted_at is null
+  and organization_id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
 );
 
 drop policy if exists "Users can insert into members" on organization_members;
 create policy "Users can insert into members" on organization_members for insert to authenticated with check (
+  -- Allow self-insert (onboarding) OR admin adding a member to their org
   user_id = auth.uid()
+  or organization_id in (
+    select organization_id from organization_members
+    where user_id = auth.uid() and role = 'admin' and deleted_at is null
+  )
+);
+
+drop policy if exists "Org admins can update members" on organization_members;
+create policy "Org admins can update members" on organization_members for update to authenticated using (
+  deleted_at is null
+  and organization_id in (
+    select organization_id from organization_members
+    where user_id = auth.uid() and role = 'admin' and deleted_at is null
+  )
 );
 
 -- Projects
 drop policy if exists "Users can view org projects" on projects;
 create policy "Users can view org projects" on projects for select to authenticated using (
-  organization_id in (select organization_id from profiles where id = auth.uid())
+  deleted_at is null
+  and organization_id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
 );
 
 drop policy if exists "Users can insert org projects" on projects;
 create policy "Users can insert org projects" on projects for insert to authenticated with check (
-  organization_id in (select organization_id from profiles where id = auth.uid())
+  organization_id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
 );
 
 drop policy if exists "Users can update org projects" on projects;
 create policy "Users can update org projects" on projects for update to authenticated using (
-  organization_id in (select organization_id from profiles where id = auth.uid())
+  deleted_at is null
+  and organization_id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
 );
 
--- Funders & Grants (public read to all authenticated users)
+-- Funders & Grants (public read to all authenticated users, excluding soft-deleted)
 drop policy if exists "Funders are public" on funders;
-create policy "Funders are public" on funders for select to authenticated using (true);
+create policy "Funders are public" on funders for select to authenticated using (deleted_at is null);
 
 drop policy if exists "Grants are public" on grants;
-create policy "Grants are public" on grants for select to authenticated using (true);
+create policy "Grants are public" on grants for select to authenticated using (deleted_at is null);
 
 -- Pipeline Entries
 drop policy if exists "Users can view own pipeline" on pipeline_entries;
 create policy "Users can view own pipeline" on pipeline_entries for select to authenticated using (
-  organization_id in (select organization_id from profiles where id = auth.uid())
+  deleted_at is null
+  and organization_id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
 );
 
 drop policy if exists "Users can insert own pipeline" on pipeline_entries;
 create policy "Users can insert own pipeline" on pipeline_entries for insert to authenticated with check (
-  organization_id in (select organization_id from profiles where id = auth.uid())
+  organization_id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
 );
 
 drop policy if exists "Users can update own pipeline" on pipeline_entries;
 create policy "Users can update own pipeline" on pipeline_entries for update to authenticated using (
-  organization_id in (select organization_id from profiles where id = auth.uid())
+  organization_id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
 );
 
+-- Keep DELETE policy for now (app still calls .delete() for pipeline unsave;
+-- we'll switch to soft delete in the frontend but RLS shouldn't block it during transition)
 drop policy if exists "Users can delete own pipeline" on pipeline_entries;
 create policy "Users can delete own pipeline" on pipeline_entries for delete to authenticated using (
-  organization_id in (select organization_id from profiles where id = auth.uid())
+  organization_id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
 );
 
 -- Application Drafts
 drop policy if exists "Users can view own drafts" on application_drafts;
 create policy "Users can view own drafts" on application_drafts for select to authenticated using (
-  pipeline_entry_id in (
+  deleted_at is null
+  and pipeline_entry_id in (
     select id from pipeline_entries where organization_id in (
-      select organization_id from profiles where id = auth.uid()
+      select organization_id from profiles where id = auth.uid() and deleted_at is null
     )
   )
 );
@@ -470,36 +696,37 @@ drop policy if exists "Users can insert own drafts" on application_drafts;
 create policy "Users can insert own drafts" on application_drafts for insert to authenticated with check (
   pipeline_entry_id in (
     select id from pipeline_entries where organization_id in (
-      select organization_id from profiles where id = auth.uid()
+      select organization_id from profiles where id = auth.uid() and deleted_at is null
     )
   )
 );
 
 drop policy if exists "Users can update own drafts" on application_drafts;
 create policy "Users can update own drafts" on application_drafts for update to authenticated using (
-  pipeline_entry_id in (
+  deleted_at is null
+  and pipeline_entry_id in (
     select id from pipeline_entries where organization_id in (
-      select organization_id from profiles where id = auth.uid()
+      select organization_id from profiles where id = auth.uid() and deleted_at is null
     )
   )
 );
 
--- Compliance Packs & Rules (public read to all authenticated users)
+-- Compliance Packs & Rules (public read, excluding soft-deleted)
 drop policy if exists "Compliance packs are public" on compliance_packs;
-create policy "Compliance packs are public" on compliance_packs for select to authenticated using (true);
+create policy "Compliance packs are public" on compliance_packs for select to authenticated using (deleted_at is null);
 
 drop policy if exists "Compliance rules are public" on compliance_rules;
-create policy "Compliance rules are public" on compliance_rules for select to authenticated using (true);
+create policy "Compliance rules are public" on compliance_rules for select to authenticated using (deleted_at is null);
 
--- Organization Compliance Settings
+-- Organization Compliance Settings (no deleted_at on this junction table)
 drop policy if exists "Users can view own compliance settings" on organization_compliance_settings;
 create policy "Users can view own compliance settings" on organization_compliance_settings for select to authenticated using (
-  organization_id in (select organization_id from profiles where id = auth.uid())
+  organization_id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
 );
 
 drop policy if exists "Users can manage own compliance settings" on organization_compliance_settings;
 create policy "Users can manage own compliance settings" on organization_compliance_settings for all to authenticated using (
-  organization_id in (select organization_id from profiles where id = auth.uid())
+  organization_id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
 );
 
 -- Ingestion Logs: readable only by platform admins (Benvolo staff)
@@ -513,7 +740,68 @@ create policy "Admins can view ingestion logs" on ingestion_logs for select to a
 );
 
 -- ============================================================
--- 10. Auth Trigger — Create Profile on Signup
+-- 11. Platform Admin Override Policies
+-- ============================================================
+-- Platform admins (profiles.platform_role = 'platform_admin') get full CRUD
+-- on all tables, including soft-deleted rows. This enables the admin panel.
+
+drop policy if exists "Platform admins full access organizations" on organizations;
+create policy "Platform admins full access organizations" on organizations for all to authenticated
+  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
+  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+
+drop policy if exists "Platform admins full access profiles" on profiles;
+create policy "Platform admins full access profiles" on profiles for all to authenticated
+  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
+  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+
+drop policy if exists "Platform admins full access organization_members" on organization_members;
+create policy "Platform admins full access organization_members" on organization_members for all to authenticated
+  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
+  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+
+drop policy if exists "Platform admins full access projects" on projects;
+create policy "Platform admins full access projects" on projects for all to authenticated
+  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
+  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+
+drop policy if exists "Platform admins full access funders" on funders;
+create policy "Platform admins full access funders" on funders for all to authenticated
+  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
+  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+
+drop policy if exists "Platform admins full access grants" on grants;
+create policy "Platform admins full access grants" on grants for all to authenticated
+  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
+  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+
+drop policy if exists "Platform admins full access pipeline_entries" on pipeline_entries;
+create policy "Platform admins full access pipeline_entries" on pipeline_entries for all to authenticated
+  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
+  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+
+drop policy if exists "Platform admins full access application_drafts" on application_drafts;
+create policy "Platform admins full access application_drafts" on application_drafts for all to authenticated
+  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
+  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+
+drop policy if exists "Platform admins full access compliance_packs" on compliance_packs;
+create policy "Platform admins full access compliance_packs" on compliance_packs for all to authenticated
+  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
+  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+
+drop policy if exists "Platform admins full access compliance_rules" on compliance_rules;
+create policy "Platform admins full access compliance_rules" on compliance_rules for all to authenticated
+  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
+  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+
+drop policy if exists "Platform admins full access ingestion_logs" on ingestion_logs;
+create policy "Platform admins full access ingestion_logs" on ingestion_logs for all to authenticated
+  using  (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'))
+  with check (exists (select 1 from profiles where id = auth.uid() and platform_role = 'platform_admin'));
+
+-- ============================================================
+-- 12. Auth Trigger — Create Profile on Signup
 -- ============================================================
 
 create or replace function public.handle_new_user()
