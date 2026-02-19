@@ -489,69 +489,111 @@ Items identified during code review (Feb 2026). Ordered by priority.
 
 ## 9. Multitenancy UX/UI Plan
 
-> Research completed Feb 2026. **No code changes made yet.** Awaiting design comps review before implementation.
+> Research completed Feb 2026. **No code changes made yet.** Design comp review complete (Vercel referenced as example). Final UX model agreed below.
+
+### UX Model: Cross-Org Dashboard as Default Landing
+
+**Key principle:** The dashboard is the default landing page and shows a **union across all orgs** the user belongs to. The org picker is a "drill deeper" control, not a prerequisite for seeing anything. This is simpler and more appropriate for nonprofit staff than the Vercel-style "pick a team before you see anything" model.
+
+**Navigation flow:**
+```
+Login
+  └── Dashboard (cross-org union view — default landing)
+        ├── Summary widgets spanning all orgs
+        ├── [Org Picker in sidebar] → Acme Foundation
+        │     ├── Grants (scoped to Acme)
+        │     ├── Pipeline (scoped to Acme)
+        │     ├── Projects (scoped to Acme)
+        │     └── Settings / Team (admin only)
+        └── [Org Picker] → Riverside Org
+              └── ... (same scoped views)
+```
+
+**Single-org users** (the majority): land on dashboard, see their one org's data — the picker is present but inert. No friction.
+
+**Multi-org users** (consultants, staff across multiple nonprofits): land on the cross-org dashboard for an at-a-glance view, then use the picker to drill into a specific org when needed.
 
 ### Current State vs. Target State
 
 | Layer | Current State | Target State |
 |---|---|---|
 | DB | `profiles.organization_id` (single FK) read as authoritative | `organization_members` as source of truth (already in schema) |
-| Auth context | App.tsx reads single `organization_id` from profile | List of user's orgs → `currentOrgId` selection |
-| Frontend state | `organizationProfile` is singular | Org list + selected org, switchable |
-| Routing | Internal `View` state, URL never changes | Slug-based URLs per org/section (Phase 4 above) |
-| UI | No org switcher; org is implicit | Org switcher in sidebar header, always visible |
+| Auth context | App.tsx reads single `organization_id` from profile | All user orgs fetched on load; dashboard queries union across all |
+| Frontend state | `organizationProfile` is singular | `userOrgs: Org[]` + optional `activeOrgId` (null = cross-org view) |
+| Routing | Internal `View` state, URL never changes | Slug-based URLs per org/section (Phase M4) |
+| UI | No org switcher; org is implicit | Cross-org dashboard default; org picker in sidebar to drill in |
 
 The DB schema is already correct — `organization_members` supports M:N (user → orgs) with per-org roles. The gap is entirely in the frontend layer.
 
 ---
 
-### Phase M1 — Org Switcher + Multi-Org Context (Low lift, high value)
+### Phase M1 — Cross-Org Dashboard + Org Picker (Low lift, high value)
 
-**Goal:** Let users who belong to multiple orgs switch between them. The entire sidebar and all data queries operate within the selected org context.
+**Goal:** Dashboard shows a union view across all user's orgs by default. Org picker in sidebar lets users navigate into a specific org's scoped views.
 
-**UI Pattern (industry standard — Notion, Linear, Vercel, GitHub):**
-- Top of left sidebar: org avatar + name, always visible, clickable
-- Click opens a dropdown listing all orgs the user belongs to (via `organization_members`)
-- Active org indicated with checkmark
+**Dashboard (cross-org, default landing):**
+- **Summary widgets:** total saved grants across all orgs, pipeline counts by status, upcoming deadlines within 30 days
+- **Org cards:** one card per org the user belongs to — name, role badge, key stats (saved grants, active projects, next deadline). Clicking an org card navigates into that org's scoped view.
+- **Recent activity feed:** last N actions across all orgs (grant saved, pipeline status changed, note added)
+- **Quick actions:** "Search Grants," "Create New Org"
+
+**Org Picker (sidebar, always visible):**
+- Top of left sidebar: shows "All Organizations" when in cross-org view, or the active org name when drilled in
+- Click opens dropdown listing all user's orgs + "All Organizations" option at top
+- Active selection indicated with checkmark
 - Footer: "Create New Organization" + "Accept an Invitation"
-- For users with only one org: dropdown is still present but collapses gracefully (just shows their org name as context anchor)
-- Platform admins: additional "Admin Panel" entry at the bottom of the switcher
+- Platform admins: "Admin Panel" entry at dropdown footer
+- Selecting an org navigates into that org's scoped views (grants, pipeline, projects, team, settings)
+- Selecting "All Organizations" returns to cross-org dashboard
 
 **Implementation steps:**
-1. On app load, query `organization_members JOIN organizations` for all orgs the current user belongs to
-2. Store `userOrgs: Org[]` and `currentOrgId: string` in app state (localStorage for persistence across refreshes)
-3. Replace all reads of `profiles.organization_id` with `currentOrgId`
-4. On org switch: update `currentOrgId`, re-fetch all org-scoped data (saved grants, pipeline, org profile)
-5. Add `OrgSwitcher` component to sidebar header
-6. Show "Switched to [Org Name]" toast on context switch
+1. On app load, query `organization_members JOIN organizations` for all orgs the current user belongs to → store as `userOrgs: Org[]`
+2. Default state: `activeOrgId = null` (cross-org dashboard view)
+3. Dashboard queries run across all user org IDs when `activeOrgId` is null
+4. Org picker selection sets `activeOrgId` → scoped sidebar nav items appear, all queries filter to selected org
+5. Persist last `activeOrgId` in localStorage; on login, restore to cross-org dashboard (not the last org)
+6. Add `OrgSwitcher` component to sidebar header
+7. Show "Viewing [Org Name]" label when drilled in; "All Organizations" when at top level
 
-**Files to modify:** `App.tsx` (state), `Sidebar.tsx` or equivalent nav component, new `OrgSwitcher.tsx` component.
+**Files to modify:** `App.tsx` (state), sidebar/nav component, new `OrgSwitcher.tsx` component.
 
 **No DB schema changes required.**
 
 ---
 
-### Phase M2 — Role-Adaptive Dashboard
+### Phase M2 — Role-Adaptive Dashboard Widgets
 
-**Goal:** Dashboard content adapts to the user's role within the current org and provides org-scoped status at a glance.
+**Goal:** Dashboard content adapts to the user's role(s) across their orgs.
 
-**Dashboard layout (within current org context):**
+**Cross-org dashboard widgets:**
 
-For **org members (editor/viewer):**
-- Active projects (cards with status badge, grant count, deadline alerts)
-- Recent activity in this org (grants saved/moved, notes added)
-- Deadline alerts (grants closing in 7/14/30 days)
+For all users:
+- Org cards (one per org — name, role, saved grant count, next deadline)
+- Upcoming deadlines across all orgs (sorted by date, next 30 days)
+- Recent activity feed (last 10 actions across all orgs)
+- Quick actions: "Search Grants," "Create New Org"
+
+For users who are **org admin in at least one org** (elevated):
+- Pipeline health summary per org (grants by status)
+- Pending team invitations count (across admin orgs)
+
+**Org-scoped dashboard (when drilled into a specific org):**
+
+For org members (editor/viewer):
+- Active projects with status badges and grant counts
+- Deadline alerts for this org (7/14/30 days)
+- Recent activity in this org
 - Quick actions: "Search Grants," "View Pipeline"
 
-For **org admins (elevated):**
-- All of the above, plus:
-- Team activity summary (who saved what, who made changes)
-- Pipeline health summary (grants by status: saved → in_progress → submitted → awarded)
+For org admins:
+- All member content, plus:
+- Team activity summary (who did what)
+- Pipeline health for this org
 - Member count + pending invite count
 
-For **platform admins:**
-- Org-context dashboard same as org admin (they operate within a selected org like any user)
-- Separate `/admin` route for global oversight (already partially implemented)
+For platform admins:
+- Same as org admin when operating within an org
+- Separate `/admin` route for global platform oversight (already partially built)
 
 ---
 
@@ -629,9 +671,21 @@ For **platform admins:**
 
 ### Navigation Architecture (Final Target)
 
+**Cross-org view (default landing):**
 ```
-[Org Switcher] — Acme Foundation ▼       ← always visible, top of sidebar
-  ├── Dashboard                           ← org-level overview (role-adaptive)
+[Org Picker] — All Organizations ▼       ← top of sidebar; shows "All Organizations"
+  ├── Dashboard                           ← cross-org union view (default)
+  └── [no other scoped items]
+
+[User Account — bottom of sidebar]
+  ├── Profile
+  └── Sign Out
+```
+
+**Drilled into a specific org:**
+```
+[Org Picker] — Acme Foundation ▼         ← shows active org name
+  ├── Dashboard                           ← org-scoped view
   ├── Grant Search                        ← org-scoped
   ├── Pipeline / Saved Grants             ← org-scoped
   ├── Projects                            ← org-scoped
@@ -642,23 +696,23 @@ For **platform admins:**
   ├── Profile
   └── Sign Out
 
-[Admin Panel entry]   (platform_admin only, in org switcher footer)
+[Admin Panel]   (platform_admin only — in org picker dropdown footer)
 ```
 
 ### Context Clarity Mechanisms
 
-1. **Org name in sidebar header** — always-visible anchor (primary)
-2. **URL slug** — `/orgs/acme-foundation/...` (free context indicator once M4 is done)
-3. **Breadcrumbs** in content area for deep pages: `Acme Foundation › Projects › 2024 Environmental Grants`
-4. **"Switched to [Org]" toast** — brief confirmation on context switch
+1. **Org picker label** — shows "All Organizations" vs. the active org name; always visible at top of sidebar
+2. **Sidebar nav items** — scoped nav (Grants, Pipeline, Projects, Team, Settings) only appears when drilled into an org; at cross-org level only Dashboard is shown
+3. **URL slug** — `/dashboard` for cross-org, `/orgs/acme-foundation/grants` when scoped (once M4 is done)
+4. **Breadcrumbs** in content area for deep pages: `Acme Foundation › Projects › 2024 Environmental Grants`
 5. **Impersonation banner** — permanent red bar when platform admin is viewing as another user
 
 ### Build Order
 
 | Phase | Name | Effort | Value | Dependency |
 |---|---|---|---|---|
-| M1 | Org Switcher + Multi-Org Context | Low | High | None |
-| M2 | Role-Adaptive Dashboard | Medium | High | M1 |
+| M1 | Cross-Org Dashboard + Org Picker | Low | High | None |
+| M2 | Role-Adaptive Dashboard Widgets | Medium | High | M1 |
 | M3 | Email Invitation Flow | Medium | High | M1 |
 | M4 | URL Routing (React Router) | High | Medium | M1 |
 | M5 | Platform Admin Impersonation | High | Medium | M4 |
