@@ -5,6 +5,7 @@ import type { OrganizationMember } from '../../types';
 import { ORG_MEMBER_ROLES, baseInputStyles } from '../../data/constants';
 import Badge from '../ui/Badge';
 import ConfirmModal from '../ui/ConfirmModal';
+import ScrollTable from '../ui/ScrollTable';
 import { PlusIcon, TrashIcon } from '../icons';
 
 interface TeamManagementProps {
@@ -186,7 +187,7 @@ const TeamManagement: React.FC<TeamManagementProps> = ({ organizationId, current
       )}
 
       {/* Members table */}
-      <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden">
+      <ScrollTable>
         {loading ? (
           <div className="p-10 text-center text-slate-500">Loading team...</div>
         ) : members.length === 0 ? (
@@ -258,7 +259,7 @@ const TeamManagement: React.FC<TeamManagementProps> = ({ organizationId, current
             </tbody>
           </table>
         )}
-      </div>
+      </ScrollTable>
 
       {/* Remove confirmation */}
       {removingMember && (

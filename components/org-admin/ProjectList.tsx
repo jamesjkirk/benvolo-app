@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import type { Project } from '../../types';
 import Badge from '../ui/Badge';
 import ConfirmModal from '../ui/ConfirmModal';
+import ScrollTable from '../ui/ScrollTable';
 import ProjectForm from './ProjectForm';
 import { PlusIcon, PencilIcon, TrashIcon } from '../icons';
 
@@ -136,7 +137,7 @@ const ProjectList: React.FC<ProjectListProps> = ({ organizationId, userRole, use
         )}
       </header>
 
-      <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden">
+      <ScrollTable>
         {loading ? (
           <div className="p-10 text-center text-slate-500">Loading projects...</div>
         ) : projects.length === 0 ? (
@@ -198,7 +199,7 @@ const ProjectList: React.FC<ProjectListProps> = ({ organizationId, userRole, use
             </tbody>
           </table>
         )}
-      </div>
+      </ScrollTable>
 
       {/* Create / Edit modal */}
       {showForm && (

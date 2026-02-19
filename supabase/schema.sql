@@ -835,3 +835,20 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
+
+-- ============================================================
+-- 13. FK: organization_members.user_id → profiles(id)
+-- Required so PostgREST can resolve .select('*, profiles(...)')
+-- ============================================================
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.table_constraints
+    where constraint_name = 'organization_members_user_id_fkey_profiles'
+    and table_name = 'organization_members'
+  ) then
+    alter table organization_members
+      add constraint organization_members_user_id_fkey_profiles
+      foreign key (user_id) references profiles(id) on delete cascade;
+  end if;
+end $$;
