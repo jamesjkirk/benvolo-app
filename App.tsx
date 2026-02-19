@@ -200,9 +200,14 @@ export default function App() {
       }
     } else {
       setSavedGrantIds(prev => [...prev, grantId]);
+      // Upsert so that grants already in pipeline_entries as 'matched' (AI-scored cache)
+      // get their status promoted to 'saved' rather than throwing a 409 conflict.
       const { error } = await supabase
         .from('pipeline_entries')
-        .insert({ organization_id: organizationProfile.id, grant_id: grantId, status: 'saved' });
+        .upsert(
+          { organization_id: organizationProfile.id, grant_id: grantId, status: 'saved' },
+          { onConflict: 'organization_id,grant_id' }
+        );
 
       if (error) {
         toast.error("Failed to save grant.");
