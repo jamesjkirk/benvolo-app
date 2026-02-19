@@ -186,10 +186,9 @@ export default function App() {
 
     if (isSaved) {
       setSavedGrantIds(prev => prev.filter(id => id !== grantId));
-      // Soft delete: set deleted_at instead of hard deleting
       const { error } = await supabase
         .from('pipeline_entries')
-        .update({ deleted_at: new Date().toISOString(), updated_by: session?.user?.id })
+        .delete()
         .eq('organization_id', organizationProfile.id)
         .eq('grant_id', grantId);
 
@@ -203,10 +202,7 @@ export default function App() {
       setSavedGrantIds(prev => [...prev, grantId]);
       const { error } = await supabase
         .from('pipeline_entries')
-        .upsert(
-          { organization_id: organizationProfile.id, grant_id: grantId, status: 'saved', deleted_at: null },
-          { onConflict: 'organization_id,grant_id' }
-        );
+        .insert({ organization_id: organizationProfile.id, grant_id: grantId, status: 'saved' });
 
       if (error) {
         toast.error("Failed to save grant.");
