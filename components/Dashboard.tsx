@@ -5,38 +5,7 @@ import { supabase } from '../lib/supabase';
 import { mockGrants } from '../data/mockGrants';
 import { BookmarkIcon } from './icons';
 import GrantDraftingModal from './GrantDraftingModal';
-
-// Arrow icon for org cards
-const ArrowRightIcon: React.FC<{ className?: string }> = ({ className }) => (
-  <svg className={className} fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-    <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-  </svg>
-);
-
-// Color palette for org avatars (matches OrgSwitcher)
-const ORG_COLORS = [
-  'bg-blue-500', 'bg-emerald-500', 'bg-violet-500',
-  'bg-amber-500', 'bg-rose-500', 'bg-cyan-500',
-];
-
-function getOrgColor(name: string): string {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return ORG_COLORS[Math.abs(hash) % ORG_COLORS.length];
-}
-
-function getOrgInitials(name: string): string {
-  return name.split(' ').filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
-}
-
-const ROLE_LABELS: Record<string, string> = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' };
-const ROLE_COLORS: Record<string, string> = {
-  admin: 'bg-violet-100 text-violet-700',
-  editor: 'bg-blue-100 text-blue-700',
-  viewer: 'bg-slate-100 text-slate-600',
-};
+import OrgCard from './OrgCard';
 
 const ScoreBadge: React.FC<{ score: number }> = ({ score }) => {
   const color = score > 85 ? 'bg-green-100 text-green-800' : score > 60 ? 'bg-yellow-100 text-yellow-800' : 'bg-red-100 text-red-800';
@@ -49,6 +18,7 @@ interface DashboardProps {
   userOrgs: OrgMembership[];
   activeOrgId: string | null;
   savedGrantIds: string[];
+  savedCountByOrg: Record<string, number>;
   onToggleSave: (id: string) => void;
   onSetActiveOrg: (orgId: string | null) => void;
   setCurrentView: (view: View) => void;
@@ -60,6 +30,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   userOrgs,
   activeOrgId,
   savedGrantIds,
+  savedCountByOrg,
   onToggleSave,
   onSetActiveOrg,
   setCurrentView,
@@ -147,12 +118,6 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   // ─── Cross-org view (activeOrgId === null) ───────────────────────────────
   if (activeOrgId === null) {
-    // Count saved grants per org
-    const savedCountByOrg: Record<string, number> = {};
-    // savedGrantIds are cross-org in this mode, so we can just show total per org
-    // (future: pass org-keyed data; for now show total saved across all)
-    const totalSaved = savedGrantIds.length;
-
     return (
       <div className="p-6 md:p-10 min-h-full">
         {/* Header */}
@@ -171,39 +136,16 @@ const Dashboard: React.FC<DashboardProps> = ({
           <>
             <h2 className="text-lg font-semibold text-slate-700 mb-3">Your Organizations</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-10">
-              {userOrgs.map(membership => {
-                const { organization_id, role, organizations } = membership;
-                const color = getOrgColor(organizations.name);
-                const initials = getOrgInitials(organizations.name);
-                return (
-                  <div
-                    key={organization_id}
-                    className="bg-white border border-slate-200 rounded-xl p-5 hover:shadow-md transition-shadow flex flex-col gap-4"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className={`w-10 h-10 rounded-lg ${color} flex items-center justify-center text-white font-bold text-sm flex-shrink-0`}>
-                        {initials}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="font-semibold text-slate-900 truncate">{organizations.name}</p>
-                        <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full mt-0.5 ${ROLE_COLORS[role]}`}>
-                          {ROLE_LABELS[role]}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between text-sm text-slate-500 border-t border-slate-100 pt-3">
-                      <span>{totalSaved > 0 && organization_id === userOrgs[0]?.organization_id ? `${totalSaved} saved grants` : 'No saved grants'}</span>
-                      <button
-                        onClick={() => onSetActiveOrg(organization_id)}
-                        className="flex items-center gap-1 text-primary font-medium hover:underline"
-                      >
-                        View <ArrowRightIcon className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+              {userOrgs.map(membership => (
+                <OrgCard
+                  key={membership.organization_id}
+                  organizationId={membership.organization_id}
+                  name={membership.organizations.name}
+                  role={membership.role}
+                  savedGrantCount={savedCountByOrg[membership.organization_id] ?? 0}
+                  onView={onSetActiveOrg}
+                />
+              ))}
             </div>
           </>
         )}

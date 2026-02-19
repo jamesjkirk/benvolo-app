@@ -46,6 +46,8 @@ export default function App() {
   // Multi-org state
   const [userOrgs, setUserOrgs] = useState<OrgMembership[]>([]);
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
+  // Saved grant counts keyed by organization_id — used by OrgCard
+  const [savedCountByOrg, setSavedCountByOrg] = useState<Record<string, number>>({});
 
   // Session handling effect
   useEffect(() => {
@@ -85,19 +87,26 @@ export default function App() {
     };
   }, []);
 
-  // Helper: fetch saved grant IDs for given org IDs
+  // Helper: fetch saved grant IDs (and per-org counts) for given org IDs
   const fetchSavedGrants = useCallback(async (orgIds: string[]) => {
     if (orgIds.length === 0) {
       setSavedGrantIds([]);
+      setSavedCountByOrg({});
       return;
     }
     const { data, error } = await supabase
       .from('pipeline_entries')
-      .select('grant_id')
+      .select('grant_id, organization_id')
       .in('organization_id', orgIds)
       .eq('status', 'saved');
     if (!error && data) {
       setSavedGrantIds(data.map(item => item.grant_id));
+      // Build per-org count map for OrgCard
+      const counts: Record<string, number> = {};
+      for (const item of data) {
+        counts[item.organization_id] = (counts[item.organization_id] ?? 0) + 1;
+      }
+      setSavedCountByOrg(counts);
     }
   }, []);
 
@@ -310,6 +319,7 @@ export default function App() {
             userOrgs={userOrgs}
             activeOrgId={activeOrgId}
             savedGrantIds={savedGrantIds}
+            savedCountByOrg={savedCountByOrg}
             onToggleSave={handleToggleSaveGrant}
             onSetActiveOrg={handleSetActiveOrg}
             setCurrentView={setCurrentView}
@@ -354,6 +364,7 @@ export default function App() {
             userOrgs={userOrgs}
             activeOrgId={activeOrgId}
             savedGrantIds={savedGrantIds}
+            savedCountByOrg={savedCountByOrg}
             onToggleSave={handleToggleSaveGrant}
             onSetActiveOrg={handleSetActiveOrg}
             setCurrentView={setCurrentView}
