@@ -1,10 +1,11 @@
 import React from 'react';
-import type { View } from '../types';
+import type { View, OrgMembership } from '../types';
 import {
   DashboardIcon, SearchIcon, BookmarkIcon, SettingsIcon, XIcon,
   FolderIcon, UsersIcon, OfficeBuildingIcon, ShieldIcon,
   DatabaseIcon, ClipboardListIcon,
 } from './icons';
+import OrgSwitcher from './OrgSwitcher';
 
 interface SidebarProps {
   currentView: View;
@@ -13,6 +14,10 @@ interface SidebarProps {
   onClose: () => void;
   platformRole?: 'user' | 'platform_admin';
   orgMemberRole?: 'admin' | 'editor' | 'viewer' | null;
+  // Multi-org props
+  userOrgs: OrgMembership[];
+  activeOrgId: string | null;
+  onSetActiveOrg: (orgId: string | null) => void;
 }
 
 const NavLink: React.FC<{
@@ -45,6 +50,7 @@ const SectionLabel: React.FC<{ label: string }> = ({ label }) => (
 const Sidebar: React.FC<SidebarProps> = ({
   currentView, setCurrentView, isOpen, onClose,
   platformRole = 'user', orgMemberRole,
+  userOrgs, activeOrgId, onSetActiveOrg,
 }) => {
 
   const handleNavClick = (view: View) => {
@@ -52,22 +58,24 @@ const Sidebar: React.FC<SidebarProps> = ({
     onClose(); // Close sidebar on mobile after navigation
   };
 
-  // --- Core nav items (always visible) ---
-  const coreItems: { view: View; label: string; icon: React.ReactNode }[] = [
-    { view: 'dashboard', label: 'Dashboard', icon: <DashboardIcon className="w-5 h-5" /> },
+  // Only show org-scoped nav when drilled into an org
+  const isOrgScoped = activeOrgId !== null;
+
+  // --- Org-scoped core nav items (only visible when drilled into an org) ---
+  const orgScopedItems: { view: View; label: string; icon: React.ReactNode }[] = [
     { view: 'search', label: 'Search Grants', icon: <SearchIcon className="w-5 h-5" /> },
     { view: 'saved-grants', label: 'Saved Grants', icon: <BookmarkIcon className="w-5 h-5" /> },
     { view: 'settings', label: 'Organization Profile', icon: <SettingsIcon className="w-5 h-5" /> },
   ];
 
-  // --- Org management items (admin + editor) ---
-  const showOrgManagement = orgMemberRole === 'admin' || orgMemberRole === 'editor';
+  // --- Org management items (admin + editor, org-scoped only) ---
+  const showOrgManagement = isOrgScoped && (orgMemberRole === 'admin' || orgMemberRole === 'editor');
   const orgItems: { view: View; label: string; icon: React.ReactNode; adminOnly?: boolean }[] = [
     { view: 'org-projects', label: 'Projects', icon: <FolderIcon className="w-5 h-5" /> },
     { view: 'org-team', label: 'Team Members', icon: <UsersIcon className="w-5 h-5" />, adminOnly: true },
   ];
 
-  // --- Platform admin items ---
+  // --- Platform admin items (always visible regardless of org context) ---
   const showAdminPanel = platformRole === 'platform_admin';
   const adminItems: { view: View; label: string; icon: React.ReactNode }[] = [
     { view: 'admin-organizations', label: 'Organizations', icon: <OfficeBuildingIcon className="w-5 h-5" /> },
@@ -96,23 +104,51 @@ const Sidebar: React.FC<SidebarProps> = ({
         transition-transform duration-300 ease-in-out
         ${isOpen ? 'translate-x-0' : '-translate-x-full'}
       `}>
+        {/* Mobile close button */}
         <div className="flex items-center justify-between p-4 border-b border-slate-200 md:hidden">
           <h2 className="font-semibold text-primary">Menu</h2>
           <button onClick={onClose} className="p-1 rounded-md hover:bg-slate-100">
             <XIcon className="w-6 h-6 text-slate-500"/>
           </button>
         </div>
+
+        {/* Org Switcher — always at top of sidebar */}
+        <OrgSwitcher
+          userOrgs={userOrgs}
+          activeOrgId={activeOrgId}
+          onSelect={(orgId) => {
+            onSetActiveOrg(orgId);
+            onClose();
+          }}
+          platformRole={platformRole}
+          setCurrentView={setCurrentView}
+        />
+
+        <div className="h-px bg-slate-100 mx-3" />
+
         <nav className="flex-1 p-4 space-y-0.5 overflow-y-auto">
-          {/* Core */}
-          {coreItems.map(item => (
-            <NavLink
-              key={item.view}
-              icon={item.icon}
-              label={item.label}
-              isActive={currentView === item.view}
-              onClick={() => handleNavClick(item.view)}
-            />
-          ))}
+          {/* Dashboard — always visible */}
+          <NavLink
+            icon={<DashboardIcon className="w-5 h-5" />}
+            label="Dashboard"
+            isActive={currentView === 'dashboard'}
+            onClick={() => handleNavClick('dashboard')}
+          />
+
+          {/* Org-scoped items — only visible when drilled into an org */}
+          {isOrgScoped && (
+            <>
+              {orgScopedItems.map(item => (
+                <NavLink
+                  key={item.view}
+                  icon={item.icon}
+                  label={item.label}
+                  isActive={currentView === item.view}
+                  onClick={() => handleNavClick(item.view)}
+                />
+              ))}
+            </>
+          )}
 
           {/* Org Management */}
           {showOrgManagement && (

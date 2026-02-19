@@ -4,7 +4,7 @@ import { Session } from '@supabase/supabase-js';
 import { Toaster, toast } from 'sonner';
 
 // Import types
-import type { OrganizationProfile, UserProfile, View } from './types';
+import type { OrganizationProfile, UserProfile, OrgMembership, View } from './types';
 
 // Import components
 import { Auth } from './components/Auth';
@@ -42,6 +42,10 @@ export default function App() {
   const [currentView, setCurrentView] = useState<View>('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [orgMemberRole, setOrgMemberRole] = useState<'admin' | 'editor' | 'viewer' | null>(null);
+
+  // Multi-org state
+  const [userOrgs, setUserOrgs] = useState<OrgMembership[]>([]);
+  const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
 
   // Session handling effect
   useEffect(() => {
@@ -81,11 +85,28 @@ export default function App() {
     };
   }, []);
 
+  // Helper: fetch saved grant IDs for given org IDs
+  const fetchSavedGrants = useCallback(async (orgIds: string[]) => {
+    if (orgIds.length === 0) {
+      setSavedGrantIds([]);
+      return;
+    }
+    const { data, error } = await supabase
+      .from('pipeline_entries')
+      .select('grant_id')
+      .in('organization_id', orgIds)
+      .eq('status', 'saved');
+    if (!error && data) {
+      setSavedGrantIds(data.map(item => item.grant_id));
+    }
+  }, []);
+
   // Data fetching logic
   const fetchData = useCallback(async () => {
     if (!session) return;
     setLoadingData(true);
     try {
+      // 1. User profile
       const { data: userProfileData, error: userProfileError } = await supabase
         .from('profiles')
         .select('*')
@@ -95,6 +116,17 @@ export default function App() {
       if (userProfileError) throw userProfileError;
       setUserProfile(userProfileData);
 
+      // 2. All org memberships for this user
+      const { data: memberships, error: membershipsError } = await supabase
+        .from('organization_members')
+        .select('organization_id, role, organizations(id, name)')
+        .eq('user_id', session.user.id);
+
+      if (membershipsError) throw membershipsError;
+      const orgs = (memberships ?? []) as OrgMembership[];
+      setUserOrgs(orgs);
+
+      // 3. Primary org profile (from profiles.organization_id — used for Settings, AI matching, etc.)
       const orgId = userProfileData?.organization_id;
       if (orgId) {
         const { data: orgProfileData, error: orgProfileError } = await supabase
@@ -106,16 +138,7 @@ export default function App() {
         if (orgProfileError) throw orgProfileError;
         setOrganizationProfile(orgProfileData);
 
-        const { data: savedGrantsData, error: savedGrantsError } = await supabase
-          .from('pipeline_entries')
-          .select('grant_id')
-          .eq('organization_id', orgId)
-          .eq('status', 'saved');
-
-        if (savedGrantsError) throw savedGrantsError;
-        setSavedGrantIds(savedGrantsData.map(item => item.grant_id));
-
-        // Fetch current user's org membership role
+        // 4. Org membership role for the primary org
         const { data: memberData } = await supabase
           .from('organization_members')
           .select('role')
@@ -128,16 +151,53 @@ export default function App() {
         setOrganizationProfile(null);
         setOrgMemberRole(null);
       }
+
+      // 5. Saved grants — cross-org on initial load (activeOrgId starts as null)
+      const allOrgIds = (memberships ?? []).map((m: any) => m.organization_id);
+      await fetchSavedGrants(allOrgIds);
+
     } catch (error: any) {
       toast.error(error.message || 'Failed to load user data.');
     } finally {
       setLoadingData(false);
     }
-  }, [session]);
+  }, [session, fetchSavedGrants]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  // Handle org picker selection
+  const handleSetActiveOrg = useCallback(async (orgId: string | null) => {
+    setActiveOrgId(orgId);
+
+    if (orgId === null) {
+      // Return to cross-org view
+      const allOrgIds = userOrgs.map(m => m.organization_id);
+      await fetchSavedGrants(allOrgIds);
+      toast.info('Viewing all organizations');
+      setCurrentView('dashboard');
+    } else {
+      // Drill into specific org
+      const membership = userOrgs.find(m => m.organization_id === orgId);
+      if (membership) {
+        setOrgMemberRole(membership.role);
+      }
+      // Load the full org profile if switching to a different org
+      if (orgId !== organizationProfile?.id) {
+        const { data: orgData } = await supabase
+          .from('organizations')
+          .select('*')
+          .eq('id', orgId)
+          .single();
+        if (orgData) setOrganizationProfile(orgData);
+      }
+      await fetchSavedGrants([orgId]);
+      const orgName = userOrgs.find(m => m.organization_id === orgId)?.organizations?.name ?? 'Organization';
+      toast.success(`Viewing ${orgName}`);
+      setCurrentView('dashboard');
+    }
+  }, [userOrgs, organizationProfile?.id, fetchSavedGrants]);
 
   const handleSaveProfile = async (profile: OrganizationProfile) => {
     if (!organizationProfile?.id) return;
@@ -180,7 +240,12 @@ export default function App() {
   };
 
   const handleToggleSaveGrant = async (grantId: string) => {
-    if (!organizationProfile?.id) return;
+    // Saving is always org-scoped — require an active org
+    const targetOrgId = activeOrgId ?? organizationProfile?.id;
+    if (!targetOrgId) {
+      toast.error("Select an organization before saving grants.");
+      return;
+    }
 
     const isSaved = savedGrantIds.includes(grantId);
 
@@ -189,7 +254,7 @@ export default function App() {
       const { error } = await supabase
         .from('pipeline_entries')
         .delete()
-        .eq('organization_id', organizationProfile.id)
+        .eq('organization_id', targetOrgId)
         .eq('grant_id', grantId);
 
       if (error) {
@@ -205,7 +270,7 @@ export default function App() {
       const { error } = await supabase
         .from('pipeline_entries')
         .upsert(
-          { organization_id: organizationProfile.id, grant_id: grantId, status: 'saved' },
+          { organization_id: targetOrgId, grant_id: grantId, status: 'saved' },
           { onConflict: 'organization_id,grant_id' }
         );
 
@@ -219,9 +284,7 @@ export default function App() {
   };
 
   const renderContent = () => {
-    if (!organizationProfile || !userProfile) {
-        return null;
-    }
+    if (!userProfile) return null;
 
     // Guard: platform admin views require platform_admin role
     const isAdminView = currentView.startsWith('admin-');
@@ -230,24 +293,42 @@ export default function App() {
       return null;
     }
 
+    // Org-scoped views require an active org profile
+    const orgScopedViews: View[] = ['search', 'saved-grants', 'settings', 'org-projects', 'org-team'];
+    if (orgScopedViews.includes(currentView) && !organizationProfile) {
+      setCurrentView('dashboard');
+      return null;
+    }
+
     switch (currentView) {
       // Core user views
       case 'dashboard':
-        return <Dashboard profile={organizationProfile} savedGrantIds={savedGrantIds} onToggleSave={handleToggleSaveGrant} />;
+        return (
+          <Dashboard
+            profile={organizationProfile}
+            userProfile={userProfile}
+            userOrgs={userOrgs}
+            activeOrgId={activeOrgId}
+            savedGrantIds={savedGrantIds}
+            onToggleSave={handleToggleSaveGrant}
+            onSetActiveOrg={handleSetActiveOrg}
+            setCurrentView={setCurrentView}
+          />
+        );
       case 'search':
-        return <Search profile={organizationProfile} savedGrantIds={savedGrantIds} onToggleSave={handleToggleSaveGrant} />;
+        return <Search profile={organizationProfile!} savedGrantIds={savedGrantIds} onToggleSave={handleToggleSaveGrant} />;
       case 'saved-grants':
         return <SavedGrants savedGrantIds={savedGrantIds} onToggleSave={handleToggleSaveGrant} />;
       case 'settings':
-        return <Settings initialProfile={organizationProfile} onSave={handleSaveProfile} />;
+        return <Settings initialProfile={organizationProfile!} onSave={handleSaveProfile} />;
       case 'user-profile':
         return <UserProfilePage initialProfile={userProfile} onSave={handleSaveUserProfile} />;
 
       // Org admin views
       case 'org-projects':
-        return <ProjectList organizationId={organizationProfile.id!} userRole={orgMemberRole} userId={session?.user?.id ?? ''} />;
+        return <ProjectList organizationId={organizationProfile!.id!} userRole={orgMemberRole} userId={session?.user?.id ?? ''} />;
       case 'org-team':
-        return <TeamManagement organizationId={organizationProfile.id!} currentUserRole={orgMemberRole} currentUserId={session?.user?.id ?? ''} />;
+        return <TeamManagement organizationId={organizationProfile!.id!} currentUserRole={orgMemberRole} currentUserId={session?.user?.id ?? ''} />;
 
       // Platform admin views (stubs wrapped in AdminLayout)
       case 'admin-organizations':
@@ -266,7 +347,18 @@ export default function App() {
         return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminAuditLog /></AdminLayout>;
 
       default:
-        return <Dashboard profile={organizationProfile} savedGrantIds={savedGrantIds} onToggleSave={handleToggleSaveGrant} />;
+        return (
+          <Dashboard
+            profile={organizationProfile}
+            userProfile={userProfile}
+            userOrgs={userOrgs}
+            activeOrgId={activeOrgId}
+            savedGrantIds={savedGrantIds}
+            onToggleSave={handleToggleSaveGrant}
+            onSetActiveOrg={handleSetActiveOrg}
+            setCurrentView={setCurrentView}
+          />
+        );
     }
   };
 
@@ -316,7 +408,7 @@ export default function App() {
     );
   }
 
-  if (!organizationProfile || !userProfile) {
+  if (!userProfile) {
     return (
       <div className="h-screen w-full flex items-center justify-center text-slate-500">
         Something went wrong while loading your profile. Please refresh.
@@ -329,7 +421,7 @@ export default function App() {
       <Toaster richColors position="top-right" duration={5000} />
       <div className="h-screen flex flex-col bg-background">
         <Header
-          profile={organizationProfile}
+          profile={organizationProfile!}
           userProfile={userProfile}
           setCurrentView={setCurrentView}
           onMenuToggle={() => setIsSidebarOpen(!isSidebarOpen)}
@@ -343,6 +435,9 @@ export default function App() {
             onClose={() => setIsSidebarOpen(false)}
             platformRole={userProfile.platform_role}
             orgMemberRole={orgMemberRole}
+            userOrgs={userOrgs}
+            activeOrgId={activeOrgId}
+            onSetActiveOrg={handleSetActiveOrg}
           />
           <main className="flex-1 overflow-y-auto">
             {renderContent()}

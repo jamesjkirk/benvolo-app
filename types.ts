@@ -51,6 +51,19 @@ export interface UserProfile {
 }
 
 // ============================================================
+// Org Membership (user's membership across all orgs — for multi-org support)
+// ============================================================
+
+export interface OrgMembership {
+  organization_id: string;
+  role: 'admin' | 'editor' | 'viewer';
+  organizations: {
+    id: string;
+    name: string;
+  };
+}
+
+// ============================================================
 // Organization Members
 // ============================================================
 
