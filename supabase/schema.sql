@@ -245,7 +245,7 @@ create table if not exists pipeline_entries (
   organization_id uuid references organizations(id),
   project_id uuid references projects(id),
   grant_id text not null,
-  status text default 'saved' check (status in ('saved', 'in_progress', 'submitted', 'awarded', 'declined')),
+  status text default 'saved' check (status in ('matched', 'saved', 'in_progress', 'submitted', 'awarded', 'declined')),
   match_score integer,
   match_reasoning text,
   user_notes text,
@@ -459,6 +459,14 @@ begin
     alter table pipeline_entries add column updated_by uuid references auth.users(id);
   end if;
 end $$;
+-- Expand pipeline_entries status constraint to include 'matched' (AI-scored, not yet bookmarked by user)
+do $$
+begin
+  alter table pipeline_entries drop constraint if exists pipeline_entries_status_check;
+  alter table pipeline_entries add constraint pipeline_entries_status_check
+    check (status in ('matched', 'saved', 'in_progress', 'submitted', 'awarded', 'declined'));
+end $$;
+
 drop trigger if exists set_updated_at_pipeline_entries on pipeline_entries;
 create trigger set_updated_at_pipeline_entries before update on pipeline_entries
   for each row execute function set_updated_at();

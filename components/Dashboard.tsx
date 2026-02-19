@@ -61,6 +61,8 @@ const Dashboard: React.FC<DashboardProps> = ({ profile, savedGrantIds, onToggleS
           freshGrants = await geminiService.findMatchingGrants(profile, uncachedGrants);
 
           // 4. Persist scores to Supabase for caching (single batch upsert)
+          // Use status 'matched' — a neutral cache-only status meaning "AI has scored this".
+          // Only explicit user bookmark actions set status to 'saved'.
           if (freshGrants.length > 0) {
             await supabase
               .from('pipeline_entries')
@@ -70,7 +72,7 @@ const Dashboard: React.FC<DashboardProps> = ({ profile, savedGrantIds, onToggleS
                   grant_id: g.id,
                   match_score: g.match_score,
                   match_reasoning: g.match_reasoning,
-                  status: 'saved',
+                  status: 'matched',
                 })),
                 { onConflict: 'organization_id,grant_id' }
               );
