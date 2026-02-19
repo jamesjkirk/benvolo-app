@@ -1,5 +1,4 @@
 import React from 'react';
-import type { OrgStats } from '../types';
 
 const ArrowRightIcon: React.FC<{ className?: string }> = ({ className }) => (
   <svg className={className} fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
@@ -36,24 +35,10 @@ export interface OrgCardProps {
   name: string;
   role: 'admin' | 'editor' | 'viewer';
   savedGrantCount: number;
-  stats?: OrgStats;
   onView: (organizationId: string) => void;
 }
 
-interface StatPillProps {
-  label: string;
-  value: number;
-  valueColor?: string;
-}
-
-const StatPill: React.FC<StatPillProps> = ({ label, value, valueColor = 'text-slate-800' }) => (
-  <div className="flex flex-col items-center">
-    <span className={`text-base font-bold ${valueColor}`}>{value}</span>
-    <span className="text-xs text-slate-400 mt-0.5">{label}</span>
-  </div>
-);
-
-const OrgCard: React.FC<OrgCardProps> = ({ organizationId, name, role, savedGrantCount, stats, onView }) => {
+const OrgCard: React.FC<OrgCardProps> = ({ organizationId, name, role, savedGrantCount, onView }) => {
   const color = getOrgColor(name);
   const initials = getOrgInitials(name);
 
@@ -72,36 +57,12 @@ const OrgCard: React.FC<OrgCardProps> = ({ organizationId, name, role, savedGran
         </div>
       </div>
 
-      {/* Stats grid — pipeline health */}
-      {stats ? (
-        <div className="flex flex-col gap-3">
-          {/* Row 1: pipeline status counts */}
-          <div className="grid grid-cols-5 gap-1 bg-slate-50 rounded-lg px-3 py-2.5">
-            <StatPill label="Matched" value={stats.matched} valueColor="text-blue-600" />
-            <StatPill label="Saved" value={stats.saved} valueColor="text-primary" />
-            <StatPill label="In Progress" value={stats.in_progress} valueColor="text-amber-600" />
-            <StatPill label="Submitted" value={stats.submitted} valueColor="text-violet-600" />
-            <StatPill label="Awarded" value={stats.awarded} valueColor="text-emerald-600" />
-          </div>
-
-          {/* Row 2: org context */}
-          <div className="grid grid-cols-2 gap-1 bg-slate-50 rounded-lg px-3 py-2.5">
-            <StatPill label="Team Members" value={stats.team_members} />
-            <StatPill label="Active Projects" value={stats.active_projects} />
-          </div>
-        </div>
-      ) : (
-        /* Fallback to simple saved count when stats are loading */
-        <div className="text-sm text-slate-400 text-center py-2">
-          {savedGrantCount === 1 ? '1 saved grant' : `${savedGrantCount} saved grants`}
-        </div>
-      )}
-
-      {/* Footer: view button */}
-      <div className="flex items-center justify-end border-t border-slate-100 pt-3">
+      {/* Footer: saved count + view button */}
+      <div className="flex items-center justify-between text-sm text-slate-500 border-t border-slate-100 pt-3">
+        <span>{savedGrantCount === 1 ? '1 saved grant' : `${savedGrantCount} saved grants`}</span>
         <button
           onClick={() => onView(organizationId)}
-          className="flex items-center gap-1 text-primary font-medium hover:underline text-sm"
+          className="flex items-center gap-1 text-primary font-medium hover:underline"
         >
           View <ArrowRightIcon className="w-4 h-4" />
         </button>
