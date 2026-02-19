@@ -484,3 +484,181 @@ Items identified during code review (Feb 2026). Ordered by priority.
 17. **Deprecate `profiles.role`.** The `role` column on `profiles` is a legacy single-org assumption. Now that `organization_members` stores per-org roles correctly, `profiles.role` is ambiguous and unused. Remove it in a future migration once the team invite UI (Sprint 9) is live and `organization_members` is the confirmed source of truth.
 
 18. **Clean up minor lint.** Remove leftover `// FIX:` comment in `Header.tsx:4`. Evaluate whether `emphasize_keywords` should be `string[]` instead of `string` (currently stored and sent as comma-separated text).
+
+---
+
+## 9. Multitenancy UX/UI Plan
+
+> Research completed Feb 2026. **No code changes made yet.** Awaiting design comps review before implementation.
+
+### Current State vs. Target State
+
+| Layer | Current State | Target State |
+|---|---|---|
+| DB | `profiles.organization_id` (single FK) read as authoritative | `organization_members` as source of truth (already in schema) |
+| Auth context | App.tsx reads single `organization_id` from profile | List of user's orgs → `currentOrgId` selection |
+| Frontend state | `organizationProfile` is singular | Org list + selected org, switchable |
+| Routing | Internal `View` state, URL never changes | Slug-based URLs per org/section (Phase 4 above) |
+| UI | No org switcher; org is implicit | Org switcher in sidebar header, always visible |
+
+The DB schema is already correct — `organization_members` supports M:N (user → orgs) with per-org roles. The gap is entirely in the frontend layer.
+
+---
+
+### Phase M1 — Org Switcher + Multi-Org Context (Low lift, high value)
+
+**Goal:** Let users who belong to multiple orgs switch between them. The entire sidebar and all data queries operate within the selected org context.
+
+**UI Pattern (industry standard — Notion, Linear, Vercel, GitHub):**
+- Top of left sidebar: org avatar + name, always visible, clickable
+- Click opens a dropdown listing all orgs the user belongs to (via `organization_members`)
+- Active org indicated with checkmark
+- Footer: "Create New Organization" + "Accept an Invitation"
+- For users with only one org: dropdown is still present but collapses gracefully (just shows their org name as context anchor)
+- Platform admins: additional "Admin Panel" entry at the bottom of the switcher
+
+**Implementation steps:**
+1. On app load, query `organization_members JOIN organizations` for all orgs the current user belongs to
+2. Store `userOrgs: Org[]` and `currentOrgId: string` in app state (localStorage for persistence across refreshes)
+3. Replace all reads of `profiles.organization_id` with `currentOrgId`
+4. On org switch: update `currentOrgId`, re-fetch all org-scoped data (saved grants, pipeline, org profile)
+5. Add `OrgSwitcher` component to sidebar header
+6. Show "Switched to [Org Name]" toast on context switch
+
+**Files to modify:** `App.tsx` (state), `Sidebar.tsx` or equivalent nav component, new `OrgSwitcher.tsx` component.
+
+**No DB schema changes required.**
+
+---
+
+### Phase M2 — Role-Adaptive Dashboard
+
+**Goal:** Dashboard content adapts to the user's role within the current org and provides org-scoped status at a glance.
+
+**Dashboard layout (within current org context):**
+
+For **org members (editor/viewer):**
+- Active projects (cards with status badge, grant count, deadline alerts)
+- Recent activity in this org (grants saved/moved, notes added)
+- Deadline alerts (grants closing in 7/14/30 days)
+- Quick actions: "Search Grants," "View Pipeline"
+
+For **org admins (elevated):**
+- All of the above, plus:
+- Team activity summary (who saved what, who made changes)
+- Pipeline health summary (grants by status: saved → in_progress → submitted → awarded)
+- Member count + pending invite count
+
+For **platform admins:**
+- Org-context dashboard same as org admin (they operate within a selected org like any user)
+- Separate `/admin` route for global oversight (already partially implemented)
+
+---
+
+### Phase M3 — Email Invitation Flow
+
+**Goal:** Org admins can invite anyone by email, not just existing Benvolo users.
+
+**Current state:** `TeamManagement.tsx` can add members, but only if they already have a Benvolo account.
+
+**Target flow:**
+1. Admin enters any email address in Team Management → selects role (Admin / Editor / Viewer)
+2. System sends invite email via `supabase.auth.admin.inviteUserByEmail()` with org context in metadata
+3. Recipient clicks link:
+   - **Existing user:** directly joins org with assigned role
+   - **New user:** completes quick signup → auto-joins org
+4. Pending invites tracked in new `org_invitations` table:
+   ```sql
+   create table org_invitations (
+     id uuid primary key default gen_random_uuid(),
+     organization_id uuid references organizations(id),
+     email text not null,
+     role text not null check (role in ('admin', 'editor', 'viewer')),
+     invited_by uuid references profiles(id),
+     expires_at timestamptz not null default now() + interval '72 hours',
+     accepted_at timestamptz,
+     created_at timestamptz default now()
+   );
+   ```
+5. Team Management page shows member list with status badges: "Active" (green), "Pending" (amber), "Inactive" (gray)
+6. Admin can "Revoke" pending invites inline
+
+---
+
+### Phase M4 — URL-Based Routing (React Router)
+
+**Goal:** URLs reflect org and section context, enabling deep linking, back button, and shareable links.
+
+**Route structure:**
+```
+/                                   → redirect to /orgs/[last-active-slug]/dashboard
+/orgs/[org-slug]/dashboard          → org dashboard
+/orgs/[org-slug]/grants             → grant search (org context)
+/orgs/[org-slug]/grants/[grant-id]  → grant detail
+/orgs/[org-slug]/pipeline           → saved grants / pipeline
+/orgs/[org-slug]/projects           → project list
+/orgs/[org-slug]/projects/[id]      → project detail
+/orgs/[org-slug]/team               → team management (admin only)
+/orgs/[org-slug]/settings           → org settings (admin only)
+/admin/*                            → platform admin (platform_admin role only)
+/onboarding                         → onboarding flow
+```
+
+**Implementation:** React Router v6. Auth middleware in the router validates org membership before rendering org-scoped routes — redirects to 403 or org selector if user lacks access.
+
+**Note:** This is a meaningful refactor of the current `View` state system. Treat as a dedicated sprint.
+
+---
+
+### Phase M5 — Platform Admin Impersonation
+
+**Goal:** Benvolo staff can "view as" any user for support/debugging without needing the user's password.
+
+**Pattern (Makerkit, Intercom, Linear):**
+- Admin panel has "View as [user]" button next to each user record
+- Clicking re-renders the entire app as that user would see it
+- Persistent red banner: "You are viewing as user@email.com — Exit impersonation"
+- Banner cannot be dismissed; always visible
+- All actions taken during impersonation logged to audit table with `impersonated_by` column
+
+**Technical approach:** Supabase service role key used server-side to generate a short-lived token for the target user. Frontend detects impersonation state and renders the banner.
+
+**Dependency:** Phase M4 (URL routing) makes impersonation easier to implement correctly. Build after M4.
+
+---
+
+### Navigation Architecture (Final Target)
+
+```
+[Org Switcher] — Acme Foundation ▼       ← always visible, top of sidebar
+  ├── Dashboard                           ← org-level overview (role-adaptive)
+  ├── Grant Search                        ← org-scoped
+  ├── Pipeline / Saved Grants             ← org-scoped
+  ├── Projects                            ← org-scoped
+  ├── Team Members          (admin only)
+  └── Org Settings          (admin only)
+
+[User Account — bottom of sidebar]
+  ├── Profile
+  └── Sign Out
+
+[Admin Panel entry]   (platform_admin only, in org switcher footer)
+```
+
+### Context Clarity Mechanisms
+
+1. **Org name in sidebar header** — always-visible anchor (primary)
+2. **URL slug** — `/orgs/acme-foundation/...` (free context indicator once M4 is done)
+3. **Breadcrumbs** in content area for deep pages: `Acme Foundation › Projects › 2024 Environmental Grants`
+4. **"Switched to [Org]" toast** — brief confirmation on context switch
+5. **Impersonation banner** — permanent red bar when platform admin is viewing as another user
+
+### Build Order
+
+| Phase | Name | Effort | Value | Dependency |
+|---|---|---|---|---|
+| M1 | Org Switcher + Multi-Org Context | Low | High | None |
+| M2 | Role-Adaptive Dashboard | Medium | High | M1 |
+| M3 | Email Invitation Flow | Medium | High | M1 |
+| M4 | URL Routing (React Router) | High | Medium | M1 |
+| M5 | Platform Admin Impersonation | High | Medium | M4 |
