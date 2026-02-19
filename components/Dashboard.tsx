@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import type { OrganizationProfile, UserProfile, OrgMembership, GrantMatch, Grant, View } from '../types';
+import type { OrganizationProfile, UserProfile, OrgMembership, OrgStats, GrantMatch, Grant, View } from '../types';
 import { geminiService } from '../services/geminiService';
 import { supabase } from '../lib/supabase';
 import { mockGrants } from '../data/mockGrants';
@@ -19,6 +19,7 @@ interface DashboardProps {
   activeOrgId: string | null;
   savedGrantIds: string[];
   savedCountByOrg: Record<string, number>;
+  orgStatsMap: Record<string, OrgStats>;
   onToggleSave: (id: string) => void;
   onSetActiveOrg: (orgId: string | null) => void;
   setCurrentView: (view: View) => void;
@@ -31,6 +32,7 @@ const Dashboard: React.FC<DashboardProps> = ({
   activeOrgId,
   savedGrantIds,
   savedCountByOrg,
+  orgStatsMap,
   onToggleSave,
   onSetActiveOrg,
   setCurrentView,
@@ -143,6 +145,7 @@ const Dashboard: React.FC<DashboardProps> = ({
                   name={membership.organizations.name}
                   role={membership.role}
                   savedGrantCount={savedCountByOrg[membership.organization_id] ?? 0}
+                  stats={orgStatsMap[membership.organization_id]}
                   onView={onSetActiveOrg}
                 />
               ))}

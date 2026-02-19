@@ -4,7 +4,7 @@ import { Session } from '@supabase/supabase-js';
 import { Toaster, toast } from 'sonner';
 
 // Import types
-import type { OrganizationProfile, UserProfile, OrgMembership, View } from './types';
+import type { OrganizationProfile, UserProfile, OrgMembership, OrgStats, View } from './types';
 
 // Import components
 import { Auth } from './components/Auth';
@@ -48,6 +48,8 @@ export default function App() {
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
   // Saved grant counts keyed by organization_id — used by OrgCard
   const [savedCountByOrg, setSavedCountByOrg] = useState<Record<string, number>>({});
+  // Rich per-org stats for OrgCard display
+  const [orgStatsMap, setOrgStatsMap] = useState<Record<string, OrgStats>>({});
 
   // Session handling effect
   useEffect(() => {
@@ -110,6 +112,49 @@ export default function App() {
     }
   }, []);
 
+  // Helper: fetch rich stats for all user orgs (pipeline counts, team, projects)
+  const fetchOrgStats = useCallback(async (orgIds: string[]) => {
+    if (orgIds.length === 0) { setOrgStatsMap({}); return; }
+
+    // Pipeline status counts across all orgs in one query
+    const { data: pipelineData } = await supabase
+      .from('pipeline_entries')
+      .select('organization_id, status, match_score')
+      .in('organization_id', orgIds)
+      .is('deleted_at', null);
+
+    // Team member counts per org
+    const { data: teamData } = await supabase
+      .from('organization_members')
+      .select('organization_id')
+      .in('organization_id', orgIds)
+      .is('deleted_at', null);
+
+    // Active project counts per org
+    const { data: projectData } = await supabase
+      .from('projects')
+      .select('organization_id')
+      .in('organization_id', orgIds)
+      .eq('status', 'active')
+      .is('deleted_at', null);
+
+    // Build stats map
+    const stats: Record<string, OrgStats> = {};
+    for (const orgId of orgIds) {
+      const entries = (pipelineData ?? []).filter(r => r.organization_id === orgId);
+      stats[orgId] = {
+        matched: entries.filter(r => r.match_score !== null).length,
+        saved: entries.filter(r => r.status === 'saved').length,
+        in_progress: entries.filter(r => r.status === 'in_progress').length,
+        submitted: entries.filter(r => r.status === 'submitted').length,
+        awarded: entries.filter(r => r.status === 'awarded').length,
+        team_members: (teamData ?? []).filter(r => r.organization_id === orgId).length,
+        active_projects: (projectData ?? []).filter(r => r.organization_id === orgId).length,
+      };
+    }
+    setOrgStatsMap(stats);
+  }, []);
+
   // Data fetching logic
   const fetchData = useCallback(async () => {
     if (!session) return;
@@ -132,7 +177,7 @@ export default function App() {
         .eq('user_id', session.user.id);
 
       if (membershipsError) throw membershipsError;
-      const orgs = (memberships ?? []) as OrgMembership[];
+      const orgs = (memberships ?? []) as unknown as OrgMembership[];
       setUserOrgs(orgs);
 
       // 3. Primary org profile (from profiles.organization_id — used for Settings, AI matching, etc.)
@@ -161,16 +206,19 @@ export default function App() {
         setOrgMemberRole(null);
       }
 
-      // 5. Saved grants — cross-org on initial load (activeOrgId starts as null)
+      // 5. Saved grants + org stats — cross-org on initial load (activeOrgId starts as null)
       const allOrgIds = (memberships ?? []).map((m: any) => m.organization_id);
-      await fetchSavedGrants(allOrgIds);
+      await Promise.all([
+        fetchSavedGrants(allOrgIds),
+        fetchOrgStats(allOrgIds),
+      ]);
 
     } catch (error: any) {
       toast.error(error.message || 'Failed to load user data.');
     } finally {
       setLoadingData(false);
     }
-  }, [session, fetchSavedGrants]);
+  }, [session, fetchSavedGrants, fetchOrgStats]);
 
   useEffect(() => {
     fetchData();
@@ -320,6 +368,7 @@ export default function App() {
             activeOrgId={activeOrgId}
             savedGrantIds={savedGrantIds}
             savedCountByOrg={savedCountByOrg}
+            orgStatsMap={orgStatsMap}
             onToggleSave={handleToggleSaveGrant}
             onSetActiveOrg={handleSetActiveOrg}
             setCurrentView={setCurrentView}
@@ -365,6 +414,7 @@ export default function App() {
             activeOrgId={activeOrgId}
             savedGrantIds={savedGrantIds}
             savedCountByOrg={savedCountByOrg}
+            orgStatsMap={orgStatsMap}
             onToggleSave={handleToggleSaveGrant}
             onSetActiveOrg={handleSetActiveOrg}
             setCurrentView={setCurrentView}

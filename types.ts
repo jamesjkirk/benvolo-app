@@ -64,6 +64,20 @@ export interface OrgMembership {
 }
 
 // ============================================================
+// Org Stats (per-org summary metrics for OrgCard)
+// ============================================================
+
+export interface OrgStats {
+  matched: number;       // pipeline_entries with match_score IS NOT NULL
+  saved: number;         // status = 'saved'
+  in_progress: number;   // status = 'in_progress'
+  submitted: number;     // status = 'submitted'
+  awarded: number;       // status = 'awarded'
+  team_members: number;  // organization_members count
+  active_projects: number; // projects with status = 'active'
+}
+
+// ============================================================
 // Organization Members
 // ============================================================
 
