@@ -29,6 +29,7 @@ import AdminGrants from './components/admin/AdminGrants';
 import AdminFunders from './components/admin/AdminFunders';
 import AdminCompliance from './components/admin/AdminCompliance';
 import AdminIngestion from './components/admin/AdminIngestion';
+import AdminAIConfig from './components/admin/AdminAIConfig';
 import AdminAuditLog from './components/admin/AdminAuditLog';
 
 export default function App() {
@@ -393,7 +394,7 @@ export default function App() {
       case 'admin-organizations':
         return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminOrganizations /></AdminLayout>;
       case 'admin-users':
-        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminUsers /></AdminLayout>;
+        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminUsers currentUserId={session?.user?.id ?? ''} /></AdminLayout>;
       case 'admin-grants':
         return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminGrants /></AdminLayout>;
       case 'admin-funders':
@@ -402,6 +403,8 @@ export default function App() {
         return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminCompliance /></AdminLayout>;
       case 'admin-ingestion':
         return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminIngestion /></AdminLayout>;
+      case 'admin-ai-config':
+        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminAIConfig currentUserId={session?.user?.id ?? ''} /></AdminLayout>;
       case 'admin-audit-log':
         return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminAuditLog /></AdminLayout>;
 

@@ -837,7 +837,41 @@ create trigger on_auth_user_created
   for each row execute procedure public.handle_new_user();
 
 -- ============================================================
--- 13. FK: organization_members.user_id → profiles(id)
+-- 13. AI Configuration Table
+-- Platform-level prompt storage, editable from the Admin UI.
+-- Org-level instructions live in organizations.custom_ai_instructions.
+-- ============================================================
+
+create table if not exists ai_config (
+  key text primary key,
+  value text not null,
+  description text,
+  updated_at timestamptz default now(),
+  updated_by uuid references auth.users(id)
+);
+
+-- RLS: only platform admins can read or write
+alter table ai_config enable row level security;
+
+drop policy if exists "Platform admins manage ai_config" on ai_config;
+create policy "Platform admins manage ai_config" on ai_config
+  for all to authenticated
+  using (is_platform_admin())
+  with check (is_platform_admin());
+
+-- Add custom_ai_instructions to organizations (org-level prompt layer)
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_name = 'organizations' and column_name = 'custom_ai_instructions'
+  ) then
+    alter table organizations add column custom_ai_instructions text;
+  end if;
+end $$;
+
+-- ============================================================
+-- 14. FK: organization_members.user_id → profiles(id)
 -- Required so PostgREST can resolve .select('*, profiles(...)')
 -- ============================================================
 do $$

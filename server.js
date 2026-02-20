@@ -3,6 +3,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
+import { createClient } from '@supabase/supabase-js';
 import { FEDERAL_COMPLIANCE_LIST_2025 } from './data/complianceList.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -19,6 +20,81 @@ if (!apiKey) {
   console.warn('WARNING: GEMINI_API_KEY is not set. AI features will be unavailable.');
 }
 const ai = apiKey ? new GoogleGenAI({ apiKey }) : null;
+
+// --- Supabase Admin Client (service role — bypasses RLS) ---
+const supabaseAdmin = (process.env.VITE_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY)
+  ? createClient(process.env.VITE_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
+  : null;
+
+if (!supabaseAdmin) {
+  console.warn('WARNING: VITE_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not set. AI config will use built-in defaults.');
+}
+
+// --- AI Config Cache (5-minute TTL) ---
+// Hardcoded defaults — mirrors DEFAULT_PROMPTS in AdminAIConfig.tsx
+const AI_CONFIG_DEFAULTS = {
+  matching_system_prompt: `You are an expert grant analyst for Benvolo, a grant-matching platform for nonprofits, startups, and research organizations.
+
+Your job is to evaluate how well an organization matches a specific grant opportunity. You must be honest and precise — not every grant is a good match, and it's more useful to correctly identify poor matches than to inflate scores.
+
+Be concise and specific in your reasoning. Reference concrete details from both the organization profile and the grant description.`,
+
+  matching_guidelines: `SCORING GUIDELINES:
+- match_score should be 0–100.
+- 80–100: Org clearly meets eligibility, strong mission alignment, category is a direct fit.
+- 60–79: Good alignment but some gaps (e.g., org type adjacent, or eligibility partially met).
+- 40–59: Partial match — org could apply but would need to stretch its framing significantly.
+- 20–39: Weak match — eligibility likely not met or mission very loosely related.
+- 0–19: Poor match — org is ineligible or mission is unrelated.
+
+Always check eligibility requirements first. If the org clearly does not meet a hard eligibility requirement (e.g., "must be a 501(c)(3)" and org is a startup), the score should not exceed 30.
+
+Emphasize keywords in the org profile indicate topics the org wants to highlight — reward grants that are well-aligned with these terms.`,
+
+  draft_system_prompt: `You are a professional grant writer for Benvolo. Your role is to draft compelling, well-structured grant application responses on behalf of nonprofit organizations, startups, and research institutions.
+
+Write in a professional, persuasive tone that is accessible to grant reviewers. Be specific — use details from the organization profile and grant context. Avoid generic filler language.
+
+Unless instructed otherwise, aim for 300–500 words per response.`,
+
+  draft_guidelines: `WRITING GUIDELINES:
+- Open with a clear statement of the organization's mission and relevance to this grant.
+- Use specific, concrete examples from the organization's activities and outcomes.
+- Mirror the grant funder's priorities and language where appropriate.
+- Avoid passive voice where possible.
+- Do not fabricate statistics or outcomes — if data is not provided, describe impact qualitatively.
+- Close with a forward-looking statement connecting the grant to the organization's goals.
+- Comply with any compliance restrictions (federal terms, custom avoid lists) without mentioning them explicitly.`,
+};
+
+let _aiConfigCache = null;
+let _aiConfigCachedAt = 0;
+const AI_CONFIG_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+async function getAIConfig() {
+  const now = Date.now();
+  if (_aiConfigCache && now - _aiConfigCachedAt < AI_CONFIG_TTL_MS) {
+    return _aiConfigCache;
+  }
+  if (!supabaseAdmin) {
+    return AI_CONFIG_DEFAULTS;
+  }
+  try {
+    const { data, error } = await supabaseAdmin.from('ai_config').select('key, value');
+    if (error) {
+      console.warn('Failed to load ai_config from DB — using defaults:', error.message);
+      return AI_CONFIG_DEFAULTS;
+    }
+    // Merge DB values over defaults so any missing keys still resolve
+    const dbMap = Object.fromEntries((data ?? []).map(r => [r.key, r.value]));
+    _aiConfigCache = { ...AI_CONFIG_DEFAULTS, ...dbMap };
+    _aiConfigCachedAt = now;
+    return _aiConfigCache;
+  } catch (err) {
+    console.warn('Unexpected error fetching ai_config — using defaults:', err.message);
+    return AI_CONFIG_DEFAULTS;
+  }
+}
 
 // --- Compliance Helpers ---
 function buildCompliancePromptSection(custom_avoid_list) {
@@ -56,25 +132,37 @@ app.post('/api/match-grants', async (req, res) => {
   }
 
   try {
+    const aiConfig = await getAIConfig();
+
+    // Build system + guidelines from DB (or defaults), then layer org-level instructions on top
+    const systemPrompt = aiConfig.matching_system_prompt;
+    const guidelines = aiConfig.matching_guidelines;
+    const orgInstructions = profile.custom_ai_instructions
+      ? `\nORGANIZATION-SPECIFIC INSTRUCTIONS:\n${profile.custom_ai_instructions}`
+      : '';
+
     const results = await Promise.all(grants.map(async (grant) => {
-      const prompt = `
-You are an expert grant analyst for "Benvolo".
-Evaluate the "match" between the organization and the grant opportunity.
+      const prompt = `${systemPrompt}
+
+${guidelines}
+${orgInstructions}
 
 ORGANIZATION:
+- Name: ${profile.name || 'Not provided'}
+- Type: ${profile.org_type || 'Not provided'}
 - Mission: ${profile.mission_statement || 'Not provided'}
 - Activities: ${profile.activities || 'Not provided'}
-- Keywords to Focus: ${profile.emphasize_keywords || 'None'}
+- Keywords to Emphasize: ${profile.emphasize_keywords || 'None'}
 
 GRANT:
 - Title: ${grant.title}
+- Funder: ${grant.funder || 'Unknown'}
 - Description: ${grant.description}
 - Eligibility: ${grant.eligibility}
+- Category: ${grant.category || 'General'}
 
-INSTRUCTIONS:
-1. Calculate match_score (0-100).
-2. Provide a one-sentence match_reasoning.
-`;
+OUTPUT:
+Return JSON with match_score (0–100) and a one-sentence match_reasoning.`;
 
       try {
         const response = await ai.models.generateContent({
@@ -128,9 +216,19 @@ app.post('/api/generate-draft', async (req, res) => {
       sensitivityInstructions = `\nORGANIZATION AVOID LIST:\nDo not use these terms: ${config.custom_avoid_list.join(', ')}.\n`;
     }
 
-    const textPrompt = `
-You are a professional grant writer for "Benvolo".
-Draft a compelling, well-structured grant response.
+    const aiConfig = await getAIConfig();
+
+    // Build system + guidelines from DB (or defaults), then layer org-level instructions on top
+    const draftSystemPrompt = aiConfig.draft_system_prompt;
+    const draftGuidelines = aiConfig.draft_guidelines;
+    const orgInstructions = profile.custom_ai_instructions
+      ? `\nORGANIZATION-SPECIFIC INSTRUCTIONS:\n${profile.custom_ai_instructions}`
+      : '';
+
+    const textPrompt = `${draftSystemPrompt}
+
+${draftGuidelines}
+${orgInstructions}
 
 GRANT: ${grant.title}
 FUNDER: ${grant.funder}
@@ -140,13 +238,7 @@ ORGANIZATION: ${profile.name}
 MISSION: ${profile.mission_statement}
 ACTIVITIES: ${profile.activities || 'Not specified'}
 KEYWORDS TO EMPHASIZE: ${profile.emphasize_keywords || 'None'}
-${sensitivityInstructions}
-INSTRUCTIONS:
-- Write a professional, persuasive response to the grant question.
-- Use specific details from the organization profile.
-- Keep the tone formal but accessible.
-- Aim for 300-500 words unless the question suggests otherwise.
-`;
+${sensitivityInstructions}`;
 
     const parts = [{ text: textPrompt }];
 

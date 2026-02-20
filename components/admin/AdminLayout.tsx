@@ -14,6 +14,7 @@ const tabs: { view: View; label: string }[] = [
   { view: 'admin-funders', label: 'Funders' },
   { view: 'admin-compliance', label: 'Compliance' },
   { view: 'admin-ingestion', label: 'Ingestion' },
+  { view: 'admin-ai-config', label: 'AI Config' },
   { view: 'admin-audit-log', label: 'Audit Log' },
 ];
 

@@ -154,4 +154,5 @@ export type View =
   | 'admin-funders'
   | 'admin-compliance'
   | 'admin-ingestion'
+  | 'admin-ai-config'
   | 'admin-audit-log';
