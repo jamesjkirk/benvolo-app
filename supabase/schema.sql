@@ -969,3 +969,22 @@ begin
       foreign key (user_id) references profiles(id) on delete cascade;
   end if;
 end $$;
+
+-- ============================================================
+-- 17. Supabase Realtime — pipeline_entries
+-- Required for the background grant-matching job to push live
+-- score updates to the Dashboard as each grant is processed.
+-- Run once; safe to re-run (the DO block guards against errors).
+-- ============================================================
+do $$
+begin
+  -- Add pipeline_entries to the realtime publication if not already present.
+  -- supabase_realtime is the publication Supabase uses for its Realtime service.
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and tablename = 'pipeline_entries'
+  ) then
+    alter publication supabase_realtime add table pipeline_entries;
+  end if;
+end $$;

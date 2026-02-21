@@ -122,6 +122,109 @@ ${lines.join('\n')}
   return section;
 }
 
+// ─── Background matching job ───────────────────────────────────────────────────
+// Tracks org IDs that are currently being scored to prevent duplicate parallel jobs.
+const activeMatchingJobs = new Set<string>();
+
+/**
+ * Scores each grant sequentially and writes results to pipeline_entries via
+ * supabaseAdmin as they arrive.  The frontend subscribes to Supabase Realtime
+ * on pipeline_entries and updates the dashboard live as each row is written.
+ *
+ * Error fallbacks (AI unavailable) are intentionally NOT written to the DB so
+ * they are automatically retried on the next job run.
+ */
+async function processGrantsInBackground(
+  orgId: string,
+  profile: any,
+  grants: any[]
+): Promise<void> {
+  activeMatchingJobs.add(orgId);
+  console.log(`[match-job] Starting: org=${orgId} grants=${grants.length}`);
+
+  const aiConfig = await getAIConfig();
+  const orgInstructions = profile.custom_ai_instructions
+    ? `\nORGANIZATION-SPECIFIC INSTRUCTIONS:\n${profile.custom_ai_instructions}`
+    : '';
+
+  let scored = 0;
+  for (const grant of grants) {
+    // Stop gracefully if the job was cancelled (org switched or server restart)
+    if (!activeMatchingJobs.has(orgId)) {
+      console.log(`[match-job] Cancelled: org=${orgId}`);
+      break;
+    }
+
+    const prompt = `${aiConfig.matching_system_prompt}
+
+${aiConfig.matching_guidelines}
+${orgInstructions}
+
+ORGANIZATION:
+- Name: ${profile.name || 'Not provided'}
+- Type: ${profile.org_type || 'Not provided'}
+- Mission: ${profile.mission_statement || 'Not provided'}
+- Activities: ${profile.activities || 'Not provided'}
+- Keywords to Emphasize: ${Array.isArray(profile.emphasize_keywords) ? profile.emphasize_keywords.join(', ') : (profile.emphasize_keywords || 'None')}
+
+GRANT:
+- Title: ${grant.title}
+- Funder: ${grant.funder || 'Unknown'}
+- Description: ${grant.description}
+- Eligibility: ${grant.eligibility}
+- Category: ${grant.category || 'General'}
+
+OUTPUT:
+Return JSON with match_score (0–100) and a one-sentence match_reasoning.`;
+
+    try {
+      const response = await genAI!.models.generateContent({
+        model: 'gemini-3-flash-preview',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              match_score: { type: Type.NUMBER },
+              match_reasoning: { type: Type.STRING },
+            },
+            required: ['match_score', 'match_reasoning'],
+          },
+        },
+      });
+
+      const result = JSON.parse(response.text || '{}');
+      const match_score: number = result.match_score ?? 0;
+      const match_reasoning: string = result.match_reasoning ?? '';
+
+      // Write to DB immediately — Supabase Realtime pushes this to the frontend.
+      // Don't write if the result looks like an error fallback.
+      if (supabaseAdmin && match_reasoning && match_reasoning !== 'AI analysis unavailable.') {
+        await supabaseAdmin.from('pipeline_entries').upsert(
+          {
+            organization_id: orgId,
+            grant_id: grant.id,
+            match_score,
+            match_reasoning,
+            status: 'matched',
+          },
+          { onConflict: 'organization_id,grant_id' }
+        );
+        scored++;
+      }
+    } catch (err: any) {
+      console.error(`[match-job] Grant ${grant.id} failed:`, err.message);
+      // Skip — not written to DB; will be retried next run.
+    }
+
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+
+  activeMatchingJobs.delete(orgId);
+  console.log(`[match-job] Done: org=${orgId} scored=${scored}/${grants.length}`);
+}
+
 // ─── Server bootstrap ─────────────────────────────────────────────────────────
 async function startServer() {
   const app = express();
@@ -313,6 +416,45 @@ Return JSON with match_score (0–100) and a one-sentence match_reasoning.`;
     }
 
     res.json(results);
+  });
+
+  // ─── POST /api/match-grants/start ──────────────────────────────────────────
+  // Non-blocking: returns immediately and processes grants in the background.
+  // The frontend subscribes to Supabase Realtime on pipeline_entries to receive
+  // live updates as each grant is scored and written to the DB.
+  app.post('/api/match-grants/start', requireAuth, matchRateLimit, async (req: AuthRequest, res: Response) => {
+    if (!genAI) {
+      return res.status(503).json({ error: 'AI service not configured. Set GEMINI_API_KEY.' });
+    }
+    if (!supabaseAdmin) {
+      return res.status(503).json({ error: 'Database admin client not configured.' });
+    }
+
+    const { profile, grants } = req.body;
+    if (!profile?.id || !Array.isArray(grants)) {
+      return res.status(400).json({ error: 'Invalid request. Requires profile with id and grants array.' });
+    }
+
+    const orgId = profile.id as string;
+
+    if (grants.length === 0) {
+      return res.json({ status: 'complete', message: 'All grants already scored.' });
+    }
+
+    if (activeMatchingJobs.has(orgId)) {
+      console.log(`[match-job] Already running for org=${orgId}, skipping duplicate request.`);
+      return res.json({ status: 'already_running' });
+    }
+
+    // Return immediately — the client doesn't wait for scoring to finish.
+    res.json({ status: 'started', total: grants.length });
+
+    // Fire-and-forget — results trickle into pipeline_entries and are pushed to
+    // the frontend via Supabase Realtime.
+    processGrantsInBackground(orgId, profile, grants).catch(err => {
+      console.error(`[match-job] Unhandled error for org=${orgId}:`, err.message);
+      activeMatchingJobs.delete(orgId);
+    });
   });
 
   // ─── POST /api/generate-draft ───────────────────────────────────────────────

@@ -1,6 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import type { GrantMatch, Grant, View } from '../types';
-import { geminiService } from '../services/geminiService';
 import { supabase } from '../lib/supabase';
 import { mockGrants } from '../data/mockGrants';
 import GrantDraftingModal from './GrantDraftingModal';
@@ -15,88 +14,140 @@ const Dashboard: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [matches, setMatches] = useState<GrantMatch[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // { scored, total } while a background job is running; null when complete or idle.
+  const [jobStatus, setJobStatus] = useState<{ scored: number; total: number } | null>(null);
 
   const [isDraftModalOpen, setIsDraftModalOpen] = useState(false);
   const [selectedGrantForDraft, setSelectedGrantForDraft] = useState<Grant | null>(null);
 
-  // AI grant matching — runs against the current profile (primary org or active org)
+  // ─── Background grant matching with Supabase Realtime ───────────────────────
+  // Flow:
+  //   1. Load valid cached scores from pipeline_entries immediately → display top 5.
+  //   2. Count un-scored grants. If none, we're done (instant load).
+  //   3. Subscribe to Realtime on pipeline_entries for this org.
+  //   4. POST /api/match-grants/start — returns immediately; server scores in background.
+  //   5. Each DB write triggers a Realtime event → update matches list + progress banner.
+  //   6. When all grants are scored, the banner disappears.
+  //
+  // Dependencies: profile.id (org switch) and profile.updated_at (profile saved).
+  // On profile save, cached entries are cleared server-side so stale scores are re-run.
   useEffect(() => {
-    const fetchMatches = async () => {
-      if (!profile?.name || !profile?.mission_statement || !profile?.id) {
-        setLoading(false);
-        return;
-      }
-      setLoading(true);
-      setError(null);
+    if (!profile?.name || !profile?.mission_statement || !profile?.id) {
+      setLoading(false);
+      return;
+    }
 
-      try {
-        const { data: cached } = await supabase
-          .from('pipeline_entries')
-          .select('grant_id, match_score, match_reasoning')
-          .eq('organization_id', profile.id)
-          .not('match_score', 'is', null);
+    setLoading(true);
+    setError(null);
+    setJobStatus(null);
+    setMatches([]);
 
-        const cachedMap = new Map(
-          (cached || []).map(c => [c.grant_id, { match_score: c.match_score, match_reasoning: c.match_reasoning }])
-        );
+    let realtimeChannel: ReturnType<typeof supabase.channel> | null = null;
 
-        const cachedGrants: GrantMatch[] = [];
-        const uncachedGrants: Grant[] = [];
+    const initialize = async () => {
+      // 1. Load valid cached scores
+      const { data: cached, error: cacheError } = await supabase
+        .from('pipeline_entries')
+        .select('grant_id, match_score, match_reasoning')
+        .eq('organization_id', profile.id)
+        .not('match_score', 'is', null);
 
-        for (const grant of mockGrants) {
-          const hit = cachedMap.get(grant.id);
-          // Treat error-fallback entries (score=0, "AI analysis unavailable.") as cache misses
-          // so they get retried on the next load rather than being served forever.
-          const isValidHit =
-            hit &&
-            hit.match_score !== null &&
-            hit.match_reasoning !== 'AI analysis unavailable.';
-          if (isValidHit) {
-            cachedGrants.push({ ...grant, match_score: hit.match_score, match_reasoning: hit.match_reasoning });
-          } else {
-            uncachedGrants.push(grant);
-          }
-        }
+      if (cacheError) throw cacheError;
 
-        let freshGrants: GrantMatch[] = [];
-        if (uncachedGrants.length > 0) {
-          freshGrants = await geminiService.findMatchingGrants(profile, uncachedGrants);
+      const cachedMap = new Map(
+        (cached || [])
+          .filter(c => c.match_reasoning !== 'AI analysis unavailable.')
+          .map(c => [c.grant_id, c])
+      );
 
-          // Only cache grants that received a real AI score — skip error fallbacks
-          // so they are retried on the next load instead of being cached as permanent zeros.
-          const grantsToCache = freshGrants.filter(
-            g => g.match_reasoning !== 'AI analysis unavailable.'
-          );
-          if (grantsToCache.length > 0) {
-            await supabase
-              .from('pipeline_entries')
-              .upsert(
-                grantsToCache.map(g => ({
-                  organization_id: profile.id,
-                  grant_id: g.id,
-                  match_score: g.match_score,
-                  match_reasoning: g.match_reasoning,
-                  status: 'matched',
-                })),
-                { onConflict: 'organization_id,grant_id' }
-              );
-          }
-        }
+      // Show already-scored grants right away, sorted best-first
+      const initialMatches: GrantMatch[] = mockGrants
+        .filter(g => cachedMap.has(g.id))
+        .map(g => {
+          const hit = cachedMap.get(g.id)!;
+          return { ...g, match_score: hit.match_score, match_reasoning: hit.match_reasoning };
+        })
+        .sort((a, b) => b.match_score - a.match_score);
 
-        const all = [...cachedGrants, ...freshGrants];
-        setMatches(all.sort((a, b) => b.match_score - a.match_score).slice(0, 5));
-      } catch (err) {
-        setError('Failed to fetch grant recommendations. Please try again later.');
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
+      setMatches(initialMatches.slice(0, 5));
+      setLoading(false);
+
+      const uncachedGrants = mockGrants.filter(g => !cachedMap.has(g.id));
+      if (uncachedGrants.length === 0) return; // All scored — nothing to do
+
+      // 2. Show progress banner
+      setJobStatus({ scored: cachedMap.size, total: mockGrants.length });
+
+      // 3. Subscribe to Realtime BEFORE triggering the job so we don't miss early results
+      const handleNewScore = (payload: any) => {
+        const row = payload.new;
+        if (!row?.grant_id || row.match_score === null || row.match_score === undefined) return;
+        if (row.match_reasoning === 'AI analysis unavailable.') return;
+
+        const grant = mockGrants.find(g => g.id === row.grant_id);
+        if (!grant) return;
+
+        const newMatch: GrantMatch = {
+          ...grant,
+          match_score: row.match_score,
+          match_reasoning: row.match_reasoning ?? '',
+        };
+
+        // Merge into top-5 list, re-sorting on every new score
+        setMatches(prev => {
+          const without = prev.filter(m => m.id !== grant.id);
+          return [...without, newMatch]
+            .sort((a, b) => b.match_score - a.match_score)
+            .slice(0, 5);
+        });
+
+        setJobStatus(prev => {
+          if (!prev) return null;
+          const newScored = prev.scored + 1;
+          return newScored >= prev.total ? null : { ...prev, scored: newScored };
+        });
+      };
+
+      realtimeChannel = supabase
+        .channel(`pipeline-matches-${profile.id}`)
+        .on('postgres_changes', {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'pipeline_entries',
+          filter: `organization_id=eq.${profile.id}`,
+        }, handleNewScore)
+        .on('postgres_changes', {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'pipeline_entries',
+          filter: `organization_id=eq.${profile.id}`,
+        }, handleNewScore)
+        .subscribe();
+
+      // 4. Trigger background job — fire-and-forget, returns immediately
+      const { data: { session } } = await supabase.auth.getSession();
+      await fetch('/api/match-grants/start', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session?.access_token}`,
+        },
+        body: JSON.stringify({ profile, grants: uncachedGrants }),
+      });
     };
 
-    fetchMatches();
-  // profile?.id ensures we re-run when switching orgs;
-  // profile?.updated_at ensures we re-run after the profile is saved (invalidating cached scores).
-  // Using the object reference directly would re-run on every App re-render.
+    initialize().catch(err => {
+      console.error('Dashboard matching error:', err);
+      setError('Failed to load grant recommendations. Please try again.');
+      setLoading(false);
+    });
+
+    // Cleanup: unsubscribe when org changes or component unmounts
+    return () => {
+      if (realtimeChannel) supabase.removeChannel(realtimeChannel);
+    };
+  // profile.id: re-run when switching orgs
+  // profile.updated_at: re-run after profile is saved (clears stale cached scores)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.id, profile?.updated_at]);
 
@@ -160,7 +211,25 @@ const Dashboard: React.FC = () => {
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>
-                Finding the best grants for you...
+                Loading your grant recommendations...
+              </div>
+            )}
+            {!loading && jobStatus && (
+              <div className="mb-4 flex items-center gap-3 text-sm bg-blue-50 border border-blue-100 rounded-lg px-4 py-3">
+                <svg className="animate-spin h-4 w-4 text-primary flex-shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <div className="flex-1 min-w-0">
+                  <span className="font-medium text-slate-700">Scoring your grants in the background</span>
+                  <span className="text-slate-400 ml-2">{jobStatus.scored} of {jobStatus.total} complete</span>
+                </div>
+                <div className="w-28 h-1.5 bg-blue-200 rounded-full overflow-hidden flex-shrink-0">
+                  <div
+                    className="h-full bg-primary rounded-full transition-all duration-500"
+                    style={{ width: `${Math.round((jobStatus.scored / jobStatus.total) * 100)}%` }}
+                  />
+                </div>
               </div>
             )}
             {error && <p className="text-red-500 text-sm">{error}</p>}
@@ -341,17 +410,42 @@ const Dashboard: React.FC = () => {
       ) : (
         <div>
           <h2 className="text-2xl font-semibold text-slate-800 mb-4">Top Grant Recommendations</h2>
+
+          {/* Initial load spinner — only shown before any cached results arrive */}
           {loading && (
             <div className="flex items-center text-slate-600">
               <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-primary" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
               </svg>
-              Finding the best grants for you...
+              Loading your grant recommendations...
             </div>
           )}
+
+          {/* Background job progress banner — shown while scoring is in progress */}
+          {!loading && jobStatus && (
+            <div className="mb-4 flex items-center gap-3 text-sm bg-blue-50 border border-blue-100 rounded-lg px-4 py-3">
+              <svg className="animate-spin h-4 w-4 text-primary flex-shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
+              <div className="flex-1 min-w-0">
+                <span className="font-medium text-slate-700">Scoring your grants in the background</span>
+                <span className="text-slate-400 ml-2">{jobStatus.scored} of {jobStatus.total} complete</span>
+              </div>
+              <div className="w-28 h-1.5 bg-blue-200 rounded-full overflow-hidden flex-shrink-0">
+                <div
+                  className="h-full bg-primary rounded-full transition-all duration-500"
+                  style={{ width: `${Math.round((jobStatus.scored / jobStatus.total) * 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
           {error && <p className="text-red-500">{error}</p>}
-          {!loading && !error && matches.length === 0 && <p className="text-slate-600">No grant recommendations found at this time.</p>}
+          {!loading && !error && matches.length === 0 && !jobStatus && (
+            <p className="text-slate-600">No grant recommendations found at this time.</p>
+          )}
 
           <div className="space-y-4">
             {matches.map(grant => (
