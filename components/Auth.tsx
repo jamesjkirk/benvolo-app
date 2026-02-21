@@ -1,6 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { BenvoloLogo, GoogleIcon, DocumentIcon, LinkIcon } from './icons';
+import { BenvoloLogo, GoogleIcon, DocumentIcon } from './icons';
+
+// Known stable deployment domains that don't need a "dynamic URL" warning.
+// Add any custom domain here when you set one up.
+const KNOWN_STABLE_DOMAINS = [
+  'localhost',
+  '127.0.0.1',
+  '.up.railway.app',
+  '.railway.app',
+  '.vercel.app',    // stable Vercel prod domains
+  '.netlify.app',   // stable Netlify prod domains
+];
+
+const isKnownDomain = (hostname: string) =>
+  KNOWN_STABLE_DOMAINS.some(d => hostname === d || hostname.endsWith(d));
 
 export const Auth: React.FC = () => {
   const [loading, setLoading] = useState(false);
@@ -10,26 +24,17 @@ export const Auth: React.FC = () => {
   const [message, setMessage] = useState<{ text: string; type: 'error' | 'success' } | null>(null);
   const [currentOrigin, setCurrentOrigin] = useState('');
   const [showDiagnostics, setShowDiagnostics] = useState(false);
-  
-  // New state for handling environment issues
-  const [authUrl, setAuthUrl] = useState<string | null>(null);
-  const [isIframe, setIsIframe] = useState(false);
-  const [isDynamicUrl, setIsDynamicUrl] = useState(false);
+  // Only warn if deployed on a truly unknown/random preview URL
+  const [isUnknownDomain, setIsUnknownDomain] = useState(false);
 
   const supabaseCallbackUrl = 'Configured via Supabase Dashboard';
 
   useEffect(() => {
-    // Capture the current window URL
     const origin = window.location.origin;
     const hostname = window.location.hostname;
-    
     setCurrentOrigin(origin);
-    setIsIframe(window.self !== window.top);
-
-    // Heuristic: If we are not on localhost and the hostname is long/complex, 
-    // it's likely a dynamic cloud preview that changes often.
-    if (!hostname.includes('localhost') && !hostname.includes('127.0.0.1')) {
-      setIsDynamicUrl(true);
+    if (!isKnownDomain(hostname)) {
+      setIsUnknownDomain(true);
     }
   }, []);
 
@@ -76,34 +81,14 @@ export const Auth: React.FC = () => {
   const handleGoogleLogin = async () => {
     try {
       setLoading(true);
-      setAuthUrl(null); // Reset previous attempts
-      
-      const redirectUrl = window.location.origin;
-      console.log("Attempting Google Sign-In.");
-      console.log("Redirect URL:", redirectUrl);
-      
-      const { data, error } = await supabase.auth.signInWithOAuth({
+      const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
-        options: {
-          redirectTo: redirectUrl,
-          skipBrowserRedirect: true, 
-        }
+        options: { redirectTo: window.location.origin },
       });
-      
       if (error) throw error;
-      
-      if (data?.url) {
-        setAuthUrl(data.url);
-        if (!isIframe) {
-           window.location.href = data.url;
-        } else {
-           setLoading(false); // Stop loading so they see the link
-        }
-      }
-      
+      // Supabase will redirect the browser to Google — no extra handling needed
     } catch (error: any) {
-      console.error("Google Login Error:", error);
-      setMessage({ text: error.message || 'An error occurred with Google Login', type: 'error' });
+      setMessage({ text: error.message || 'An error occurred with Google Sign-In', type: 'error' });
       setLoading(false);
     }
   };
@@ -145,20 +130,17 @@ export const Auth: React.FC = () => {
           </div>
         )}
         
-        {/* Dynamic URL Warning */}
-        {isDynamicUrl && (
+        {/* Only warn on truly unknown/random preview URLs */}
+        {isUnknownDomain && (
            <div className="mb-6 p-4 bg-orange-50 border border-orange-200 rounded-md text-sm text-orange-900">
               <h3 className="font-bold flex items-center gap-2 mb-2">
-                <span className="text-lg">⚠️</span> Dynamic Preview URL Detected
+                <span className="text-lg">⚠️</span> Unknown Deployment URL
               </h3>
               <p className="mb-2">
-                Your browser URL seems to change with every refresh/deployment. 
-              </p>
-              <p className="font-semibold mb-2">
-                Google Sign-In will likely fail (Error 403) because the URL won't match your Cloud Console settings.
+                Google Sign-In may fail if this URL isn't added to your Supabase and Google Cloud Console settings.
               </p>
               <p className="text-orange-800">
-                <strong>Recommendation:</strong> Use the <strong>Email/Password</strong> form below to test the app now. To test Google Auth, please download the code and run locally (localhost).
+                <strong>Tip:</strong> Email/Password sign-in will always work regardless of domain.
               </p>
            </div>
         )}
@@ -191,7 +173,7 @@ export const Auth: React.FC = () => {
             disabled={loading}
             className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-primary hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary disabled:opacity-50 transition-colors"
           >
-            {loading && !authUrl ? 'Processing...' : (isSignUp ? 'Sign Up' : 'Sign In')}
+            {loading ? 'Processing...' : (isSignUp ? 'Sign Up' : 'Sign In')}
           </button>
         </form>
 
@@ -209,44 +191,28 @@ export const Auth: React.FC = () => {
             <div className="w-full border-t border-slate-300" />
           </div>
           <div className="relative flex justify-center text-sm">
-            <span className="px-2 bg-white text-slate-500">Or (if running locally)</span>
+            <span className="px-2 bg-white text-slate-500">Or</span>
           </div>
         </div>
 
-        {/* Google SSO Button or Generated Link */}
-        {authUrl ? (
-          <div className="mb-6 animate-fadeIn">
-            <a
-              href={authUrl}
-              target="_blank"
-              rel="noreferrer" 
-              className="w-full flex justify-center items-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 focus:outline-none ring-2 ring-offset-2 ring-blue-500"
-            >
-              <LinkIcon className="w-5 h-5 mr-3" />
-              Click here to continue to Google
-            </a>
-            <p className="text-xs text-center text-slate-500 mt-2">Opens in a new tab to bypass preview restrictions.</p>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={handleGoogleLogin}
-            disabled={loading}
-            className="w-full flex justify-center items-center py-2 px-4 border border-slate-300 rounded-md shadow-sm text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-secondary transition-colors"
-          >
-            {loading ? (
-              <span className="flex items-center">
-                 <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-slate-700" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-                 Preparing Sign In...
-              </span>
-            ) : (
-              <>
-                <GoogleIcon className="w-5 h-5 mr-3" />
-                Sign in with Google
-              </>
-            )}
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={handleGoogleLogin}
+          disabled={loading}
+          className="w-full flex justify-center items-center py-2 px-4 border border-slate-300 rounded-md shadow-sm text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-secondary transition-colors"
+        >
+          {loading ? (
+            <span className="flex items-center">
+              <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-slate-700" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+              Signing in...
+            </span>
+          ) : (
+            <>
+              <GoogleIcon className="w-5 h-5 mr-3" />
+              Sign in with Google
+            </>
+          )}
+        </button>
 
         {/* Diagnostic / Help Toggle */}
         <div className="mt-8 border-t border-slate-200 pt-6">
