@@ -247,9 +247,12 @@ async function startServer() {
         directives: {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
-          styleSrc: ["'self'", "'unsafe-inline'"],
+          // unsafe-inline for Tailwind/React inline styles;
+          // fonts.googleapis.com for the Inter <link> stylesheet in index.html.
+          styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+          // Font files are served from Google's gstatic CDN.
+          fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
           imgSrc: ["'self'", "data:", "https:"],
-          fontSrc: ["'self'", "data:"],
           connectSrc: ["'self'", "https://*.supabase.co", "wss://*.supabase.co"],
         },
       },
@@ -310,6 +313,58 @@ async function startServer() {
   // ─── Health check (used by Railway / Render) ────────────────────────────────
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', ts: new Date().toISOString() });
+  });
+
+  // ─── Onboarding ─────────────────────────────────────────────────────────────
+  // Runs the full onboarding transaction server-side using the service role so
+  // it can bypass RLS. A new user has no organization_members rows yet, so the
+  // anon client's RLS would block the INSERT — this endpoint sidesteps that.
+  app.post('/api/onboarding', requireAuth, async (req: AuthRequest, res: Response) => {
+    if (!supabaseAdmin) return res.status(503).json({ error: 'Service role not configured.' });
+    const userId = req.user!.id;
+    const { orgName, orgType, mission, fullName, jobTitle, orgSize, projectName, projectDesc } = req.body;
+
+    if (!orgName || !mission || !fullName || !projectName || !projectDesc) {
+      return res.status(400).json({ error: 'Missing required fields.' });
+    }
+
+    const orgId = crypto.randomUUID();
+
+    // All four steps must succeed; if any fail, return the error. (A proper
+    // transaction would need Postgres RPC — this is good enough for onboarding
+    // since each step is idempotent or the user can retry.)
+    const { error: orgError } = await supabaseAdmin.from('organizations').insert({
+      id: orgId,
+      name: orgName.trim(),
+      mission_statement: mission.trim(),
+      org_type: orgType || 'non-profit',
+      enable_federal_compliance: false,
+    });
+    if (orgError) { console.error('Onboarding — create org:', orgError); return res.status(500).json({ error: orgError.message }); }
+
+    const { error: profileError } = await supabaseAdmin.from('profiles').update({
+      full_name: fullName.trim(),
+      job_title: jobTitle?.trim() || null,
+      org_size: orgSize || null,
+    }).eq('id', userId);
+    if (profileError) { console.error('Onboarding — update profile:', profileError); return res.status(500).json({ error: profileError.message }); }
+
+    const { error: memberError } = await supabaseAdmin.from('organization_members').insert({
+      organization_id: orgId,
+      user_id: userId,
+      role: 'admin',
+    });
+    if (memberError) { console.error('Onboarding — create member:', memberError); return res.status(500).json({ error: memberError.message }); }
+
+    const { error: projectError } = await supabaseAdmin.from('projects').insert({
+      organization_id: orgId,
+      name: projectName.trim(),
+      description: projectDesc.trim(),
+      status: 'active',
+    });
+    if (projectError) { console.error('Onboarding — create project:', projectError); return res.status(500).json({ error: projectError.message }); }
+
+    res.json({ success: true, orgId });
   });
 
   // ─── Admin: Users ───────────────────────────────────────────────────────────

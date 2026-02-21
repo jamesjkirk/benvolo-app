@@ -8,6 +8,18 @@ import ScrollTable from '../ui/ScrollTable';
 import ConfirmModal from '../ui/ConfirmModal';
 import { PlusIcon, PencilIcon, TrashIcon, XIcon } from '../icons';
 
+// Auth header helper — mirrors AdminUsers pattern.
+// Org member mutations go through the Express admin API (service role) so they
+// bypass RLS. A platform_admin may not be a member of every org, so the anon
+// Supabase client would be blocked by org-scoped INSERT/UPDATE policies.
+const getAuthHeaders = async (): Promise<Record<string, string>> => {
+  const { data: { session } } = await supabase.auth.getSession();
+  return {
+    'Content-Type': 'application/json',
+    ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+  };
+};
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface OrgRow extends OrganizationProfile {
@@ -125,47 +137,60 @@ const OrgDetail: React.FC<OrgDetailProps> = ({ org, onClose, onSaved, onDeleted 
     e.preventDefault();
     if (!addEmail.trim()) return;
     setAddingMember(true);
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('id, full_name, email')
-      .eq('email', addEmail.trim().toLowerCase())
-      .is('deleted_at', null)
-      .single();
-    if (profileError || !profile) {
-      toast.error(`No account found for "${addEmail}".`);
-      setAddingMember(false);
-      return;
-    }
-    if (members.find(m => m.user_id === profile.id)) {
-      toast.error('This user is already a member.');
-      setAddingMember(false);
-      return;
-    }
-    const { error } = await supabase.from('organization_members').insert({
-      organization_id: org.id,
-      user_id: profile.id,
-      role: addRole,
-    });
-    if (error) {
-      toast.error('Failed to add member.');
-    } else {
+    try {
+      // Look up user by email first (read is allowed via RLS)
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('id, full_name, email')
+        .eq('email', addEmail.trim().toLowerCase())
+        .is('deleted_at', null)
+        .single();
+      if (profileError || !profile) {
+        toast.error(`No account found for "${addEmail}".`);
+        return;
+      }
+      if (members.find(m => m.user_id === profile.id)) {
+        toast.error('This user is already a member.');
+        return;
+      }
+      // Insert via admin API (service role) — bypasses RLS which would block
+      // a platform_admin who isn't already a member of this org.
+      const resp = await fetch(`/api/admin/users/${profile.id}/orgs`, {
+        method: 'POST',
+        headers: await getAuthHeaders(),
+        body: JSON.stringify({ organization_id: org.id, role: addRole }),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to add member.');
+      }
       toast.success(`${profile.full_name || profile.email} added.`);
       setAddEmail('');
       fetchMembers();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to add member.');
+    } finally {
+      setAddingMember(false);
     }
-    setAddingMember(false);
   };
 
   const handleRemoveMember = async (memberId: string) => {
-    const { error } = await supabase
-      .from('organization_members')
-      .update({ deleted_at: new Date().toISOString() })
-      .eq('id', memberId);
-    if (error) {
-      toast.error('Failed to remove member.');
-    } else {
+    // Find the user_id for this member row so we can call the admin API
+    const member = members.find(m => m.id === memberId);
+    if (!member) return;
+    try {
+      const resp = await fetch(`/api/admin/users/${member.user_id}/orgs/${org.id}`, {
+        method: 'DELETE',
+        headers: await getAuthHeaders(),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to remove member.');
+      }
       toast.success('Member removed.');
       fetchMembers();
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to remove member.');
     }
   };
 

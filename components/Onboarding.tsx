@@ -45,64 +45,39 @@ const Onboarding: React.FC<OnboardingProps> = ({ userId, onComplete }) => {
     const loadingToast = toast.loading("Setting up your workspace...");
 
     try {
-      // 1. Create Organization (generate UUID client-side so we don't need
-      //    .select() — the SELECT RLS policy would block the RETURNING clause
-      //    since the user isn't linked to the org yet at this point)
-      const orgId = crypto.randomUUID();
-      const { error: orgError } = await supabase
-        .from('organizations')
-        .insert([{
-          id: orgId,
-          name: orgName,
-          mission_statement: mission,
-          org_type: orgType,
-          enable_federal_compliance: false
-        }]);
+      // All four steps (create org, update profile, add to organization_members,
+      // create project) run server-side via the service role key so they can
+      // bypass RLS. A brand-new user has no organization_members rows, so the
+      // anon Supabase client would get a 500 on the organization_members INSERT.
+      const { data: { session } } = await supabase.auth.getSession();
+      const resp = await fetch('/api/onboarding', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
+        body: JSON.stringify({
+          orgName,
+          orgType,
+          mission,
+          fullName,
+          jobTitle,
+          orgSize,
+          projectName,
+          projectDesc,
+        }),
+      });
 
-      if (orgError) throw orgError;
-
-      // 2. Save user profile details (name, title, size).
-      //    organization_id is intentionally NOT set here — the multi-org model
-      //    uses organization_members as the sole source of org access.
-      const { error: profileError } = await supabase
-        .from('profiles')
-        .update({
-          full_name: fullName.trim(),
-          job_title: jobTitle.trim() || null,
-          org_size: orgSize || null,
-        })
-        .eq('id', userId);
-
-      if (profileError) throw profileError;
-
-      // 3. Grant org access via organization_members (blocking — the user
-      //    cannot access the app without this row).
-      const { error: memberError } = await supabase
-        .from('organization_members')
-        .insert([{
-          organization_id: orgId,
-          user_id: userId,
-          role: 'admin',
-        }]);
-
-      if (memberError) throw memberError;
-
-      // 4. Create First Project
-      const { error: projectError } = await supabase
-        .from('projects')
-        .insert([{
-          organization_id: orgId,
-          name: projectName,
-          description: projectDesc,
-          status: 'active'
-        }]);
-
-      if (projectError) throw projectError;
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.error || 'An error occurred during setup.');
+      }
 
       toast.dismiss(loadingToast);
       toast.success("Welcome to Benvolo!");
-      
-      // Trigger App refresh
+
+      // Trigger App refresh — fetchData will see the new organization_members
+      // row and auto-select the new org.
       onComplete();
 
     } catch (error: unknown) {
