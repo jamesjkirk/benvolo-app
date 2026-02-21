@@ -126,8 +126,16 @@ async function startServer() {
   const app = express();
   const PORT = parseInt(process.env.PORT || '3000', 10);
 
-  // Security headers
-  app.use(helmet());
+  const isDev = process.env.NODE_ENV !== 'production';
+
+  // Security headers.
+  // In dev, disable CSP entirely — Vite's HMR requires inline scripts and ws:// connections
+  // that would otherwise be blocked. CSP is enforced in production only.
+  app.use(
+    helmet({
+      contentSecurityPolicy: isDev ? false : undefined,
+    })
+  );
   app.use(express.json({ limit: '10mb' }));
 
   // ─── Auth middleware ────────────────────────────────────────────────────────
@@ -372,7 +380,7 @@ Write a complete, compelling response to this question on behalf of the organiza
   });
 
   // ─── Dev: embed Vite as middleware; Prod: serve static dist ────────────────
-  if (process.env.NODE_ENV !== 'production') {
+  if (isDev) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
