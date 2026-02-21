@@ -950,12 +950,13 @@ create trigger prevent_platform_role_self_promotion
 -- 16. FK: organization_members.user_id → profiles(id)
 -- Required so PostgREST can resolve .select('*, organization_members(...)')
 -- ============================================================
--- Check if FK exists by looking for any constraint on this column pair
+-- Check if FK exists using table_constraints (which has table_name + constraint_type)
 do $$
 begin
   if not exists (
-    select 1 from information_schema.referential_constraints
+    select 1 from information_schema.table_constraints
     where table_name = 'organization_members'
+      and constraint_type = 'FOREIGN KEY'
       and constraint_name ilike 'organization_members_user_id%'
   ) then
     alter table organization_members
