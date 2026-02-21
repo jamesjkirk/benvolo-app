@@ -58,36 +58,27 @@ export default function App() {
 
   // Session handling effect
   useEffect(() => {
-    // 1. Set up the listener FIRST so OAuth hash callbacks are never missed.
-    //    onAuthStateChange fires with SIGNED_IN immediately when Supabase
-    //    detects an #access_token hash in the URL (Google OAuth redirect).
-    const { data: listenerData } = supabase.auth.onAuthStateChange(
-      (_event, newSession) => {
+    // Rely entirely on onAuthStateChange for session init.
+    //
+    // The INITIAL_SESSION event fires exactly once, AFTER Supabase has finished
+    // processing the URL hash (e.g. #access_token from Google OAuth redirect)
+    // and loading any stored session. This means by the time INITIAL_SESSION
+    // fires, `session` already reflects the OAuth result — no race condition.
+    //
+    // Subsequent events (SIGNED_IN, SIGNED_OUT, TOKEN_REFRESHED) keep the
+    // session state up to date for the rest of the app lifecycle.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      (event, newSession) => {
         setSession(newSession);
-        setLoadingSession(false);
+        if (event === 'INITIAL_SESSION') {
+          // Auth init complete — either a real session (OAuth redirect / stored)
+          // or null (not logged in). Either way, stop showing the loading screen.
+          setLoadingSession(false);
+        }
       }
     );
 
-    // 2. Then get the current session (handles page refresh / existing sessions).
-    //    If a session already exists in storage this resolves immediately;
-    //    if not, the listener above handles the OAuth token in the URL hash.
-    supabase.auth.getSession().then(({ data, error }) => {
-      if (error) {
-        console.error("getSession error:", error);
-        setLoadingSession(false);
-        return;
-      }
-      // Only update if no session has been set yet by the listener
-      setSession(prev => prev ?? data.session);
-      setLoadingSession(false);
-    }).catch((err) => {
-      console.error("Auth initialization threw:", err);
-      setLoadingSession(false);
-    });
-
-    return () => {
-      listenerData?.subscription?.unsubscribe();
-    };
+    return () => subscription.unsubscribe();
   }, []);
 
   // Helper: fetch saved grant IDs (and per-org counts) for given org IDs
