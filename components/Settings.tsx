@@ -55,7 +55,11 @@ const Settings: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSave(profile);
+    // emphasize_keywords is text[] in Postgres — normalize from string to array before saving
+    const normalizedKeywords = typeof profile.emphasize_keywords === 'string'
+      ? (profile.emphasize_keywords as string).split(',').map(k => k.trim()).filter(Boolean)
+      : (profile.emphasize_keywords ?? []);
+    onSave({ ...profile, emphasize_keywords: normalizedKeywords });
   };
 
   const baseInputStyles = "block w-full px-3 py-2 bg-slate-50 text-slate-900 border border-slate-300 rounded-md shadow-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-secondary focus:border-secondary transition";
@@ -103,7 +107,14 @@ const Settings: React.FC = () => {
           </div>
 
           <FormRow label="Keywords to Emphasize" description="Comma-separated words the AI should focus on (e.g., sustainability, community, innovation).">
-            <input type="text" name="emphasize_keywords" value={profile.emphasize_keywords || ''} onChange={handleChange} className={baseInputStyles} placeholder="sustainability, community, innovation" />
+            <input
+              type="text"
+              name="emphasize_keywords"
+              value={Array.isArray(profile.emphasize_keywords) ? profile.emphasize_keywords.join(', ') : (profile.emphasize_keywords || '')}
+              onChange={handleChange}
+              className={baseInputStyles}
+              placeholder="sustainability, community, innovation"
+            />
           </FormRow>
 
           {/* Compliance Section */}
