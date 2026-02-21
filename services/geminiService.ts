@@ -1,81 +1,93 @@
 import type { OrganizationProfile, Grant, GrantMatch } from '../types';
 import { supabase } from '../lib/supabase';
 
-export interface DraftingConfig {
-  use_federal_compliance: boolean;
-  custom_avoid_list: string[];
-}
+const getAuthHeaders = async () => {
+  const { data: { session } } = await supabase.auth.getSession();
+  return {
+    'Content-Type': 'application/json',
+    'Authorization': `Bearer ${session?.access_token}`
+  };
+};
 
-const fileToBase64 = (file: File): Promise<{ data: string; mime_type: string }> => {
+const fileToBase64 = (file: File): Promise<string> => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.readAsDataURL(file);
     reader.onload = () => {
       const base64 = reader.result as string;
       const base64Data = base64.split(',')[1];
-      resolve({ data: base64Data, mime_type: file.type });
+      resolve(base64Data);
     };
     reader.onerror = (error) => reject(error);
   });
 };
 
-const getAuthHeaders = async (): Promise<Record<string, string>> => {
-  const { data: { session } } = await supabase.auth.getSession();
-  return {
-    'Content-Type': 'application/json',
-    ...(session?.access_token ? { 'Authorization': `Bearer ${session.access_token}` } : {}),
-  };
-};
+const findMatchingGrants = async (profile: OrganizationProfile, grants: Grant[]): Promise<GrantMatch[]> => {
+  try {
+    const response = await fetch('/api/match-grants', {
+      method: 'POST',
+      headers: await getAuthHeaders(),
+      body: JSON.stringify({ profile, grants }),
+    });
 
-const findMatchingGrants = async (
-  profile: OrganizationProfile,
-  grants: Grant[]
-): Promise<GrantMatch[]> => {
-  const response = await fetch('/api/match-grants', {
-    method: 'POST',
-    headers: await getAuthHeaders(),
-    body: JSON.stringify({ profile, grants }),
-  });
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(errorData.error || 'Failed to match grants');
+    }
 
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error || 'Failed to match grants');
+    return await response.json();
+  } catch (error) {
+    console.error('Error matching grants:', error);
+    return grants.map(g => ({ ...g, match_score: 0, match_reasoning: "AI analysis unavailable." }));
   }
-
-  return response.json();
 };
+
+export interface DraftingConfig {
+  useFederalCompliance: boolean;
+  customAvoidList: string[];
+}
 
 const generateApplicationText = async (
-  profile: OrganizationProfile,
-  grant: Grant,
+  profile: OrganizationProfile, 
+  grant: Grant, 
   question: string,
   config: DraftingConfig,
-  files: File[] = []
+  files: File[] = [],
+  urls: string[] = []
 ): Promise<string> => {
-  const filePayloads = await Promise.all(files.map(fileToBase64));
+    try {
+      const base64Files = await Promise.all(files.map(async (file) => ({
+        type: file.type,
+        data: await fileToBase64(file)
+      })));
 
-  const response = await fetch('/api/generate-draft', {
-    method: 'POST',
-    headers: await getAuthHeaders(),
-    body: JSON.stringify({
-      profile,
-      grant,
-      question,
-      config,
-      files: filePayloads,
-    }),
-  });
+      const response = await fetch('/api/generate-draft', {
+        method: 'POST',
+        headers: await getAuthHeaders(),
+        body: JSON.stringify({ 
+          profile, 
+          grant, 
+          question, 
+          config, 
+          files: base64Files,
+          urls 
+        }),
+      });
 
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}));
-    throw new Error(err.error || 'Failed to generate draft');
-  }
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to generate draft');
+      }
 
-  const result = await response.json();
-  return result.text;
+      const data = await response.json();
+      return data.text;
+    } catch (error: any) {
+      console.error("Error generating text:", error);
+      return `An error occurred: ${error.message}`;
+    }
 };
 
 export const geminiService = {
   findMatchingGrants,
-  generateApplicationText,
+  generateApplicationText
 };

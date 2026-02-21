@@ -1,0 +1,397 @@
+import 'dotenv/config';
+import express, { Request, Response, NextFunction } from 'express';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import { GoogleGenAI, Type } from '@google/genai';
+import { createClient } from '@supabase/supabase-js';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { FEDERAL_COMPLIANCE_LIST_2025 } from './data/complianceList';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// ─── Extend Request to carry authenticated user ───────────────────────────────
+interface AuthRequest extends Request {
+  user?: { id: string; email?: string };
+}
+
+// ─── Supabase clients ─────────────────────────────────────────────────────────
+
+// Anon client — validates JWTs from the frontend (uses anon key, respects RLS)
+const supabaseUrl = process.env.VITE_SUPABASE_URL!;
+const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY!;
+const supabase = createClient(supabaseUrl, supabaseAnonKey);
+
+// Admin client — service role key, bypasses RLS entirely.
+// Used only in server-side admin routes (requirePlatformAdmin guard required).
+const supabaseAdmin =
+  process.env.VITE_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
+    ? createClient(process.env.VITE_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
+    : null;
+
+if (!supabaseAdmin) {
+  console.warn('WARNING: SUPABASE_SERVICE_ROLE_KEY not set — admin endpoints and AI config DB will be unavailable.');
+}
+
+// ─── AI client ────────────────────────────────────────────────────────────────
+const apiKey = process.env.GEMINI_API_KEY;
+if (!apiKey) {
+  console.warn('WARNING: GEMINI_API_KEY is not set — AI features will be unavailable.');
+}
+const genAI = apiKey ? new GoogleGenAI({ apiKey }) : null;
+
+// ─── AI Config (DB-backed with 5-minute cache, falls back to hardcoded defaults) ─
+const AI_CONFIG_DEFAULTS = {
+  matching_system_prompt: `You are an expert grant analyst for Benvolo, a grant-matching platform for nonprofits, startups, and research organizations.
+
+Your job is to evaluate how well an organization matches a specific grant opportunity. You must be honest and precise — not every grant is a good match, and it's more useful to correctly identify poor matches than to inflate scores.
+
+Be concise and specific in your reasoning. Reference concrete details from both the organization profile and the grant description.`,
+
+  matching_guidelines: `SCORING GUIDELINES:
+- match_score should be 0–100.
+- 80–100: Org clearly meets eligibility, strong mission alignment, category is a direct fit.
+- 60–79: Good alignment but some gaps (e.g., org type adjacent, or eligibility partially met).
+- 40–59: Partial match — org could apply but would need to stretch its framing significantly.
+- 20–39: Weak match — eligibility likely not met or mission very loosely related.
+- 0–19: Poor match — org is ineligible or mission is unrelated.
+
+Always check eligibility requirements first. If the org clearly does not meet a hard eligibility requirement (e.g., "must be a 501(c)(3)" and org is a startup), the score should not exceed 30.
+
+Emphasize keywords in the org profile indicate topics the org wants to highlight — reward grants that are well-aligned with these terms.`,
+
+  draft_system_prompt: `You are a professional grant writer for Benvolo. Your role is to draft compelling, well-structured grant application responses on behalf of nonprofit organizations, startups, and research institutions.
+
+Write in a professional, persuasive tone that is accessible to grant reviewers. Be specific — use details from the organization profile and grant context. Avoid generic filler language.
+
+Unless instructed otherwise, aim for 300–500 words per response.`,
+
+  draft_guidelines: `WRITING GUIDELINES:
+- Open with a clear statement of the organization's mission and relevance to this grant.
+- Use specific, concrete examples from the organization's activities and outcomes.
+- Mirror the grant funder's priorities and language where appropriate.
+- Avoid passive voice where possible.
+- Do not fabricate statistics or outcomes — if data is not provided, describe impact qualitatively.
+- Close with a forward-looking statement connecting the grant to the organization's goals.
+- Comply with any compliance restrictions (federal terms, custom avoid lists) without mentioning them explicitly.`,
+};
+
+let _aiConfigCache: typeof AI_CONFIG_DEFAULTS | null = null;
+let _aiConfigCachedAt = 0;
+const AI_CONFIG_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+async function getAIConfig(): Promise<typeof AI_CONFIG_DEFAULTS> {
+  const now = Date.now();
+  if (_aiConfigCache && now - _aiConfigCachedAt < AI_CONFIG_TTL_MS) {
+    return _aiConfigCache;
+  }
+  if (!supabaseAdmin) return AI_CONFIG_DEFAULTS;
+  try {
+    const { data, error } = await supabaseAdmin.from('ai_config').select('key, value');
+    if (error) {
+      console.warn('Failed to load ai_config from DB — using defaults:', error.message);
+      return AI_CONFIG_DEFAULTS;
+    }
+    const dbMap = Object.fromEntries((data ?? []).map((r: any) => [r.key, r.value]));
+    _aiConfigCache = { ...AI_CONFIG_DEFAULTS, ...dbMap };
+    _aiConfigCachedAt = now;
+    return _aiConfigCache;
+  } catch (err: any) {
+    console.warn('Unexpected error fetching ai_config — using defaults:', err.message);
+    return AI_CONFIG_DEFAULTS;
+  }
+}
+
+// ─── Compliance helpers ───────────────────────────────────────────────────────
+function buildCompliancePromptSection(customAvoidList: string[] = []): string {
+  const lines = FEDERAL_COMPLIANCE_LIST_2025.map(
+    (item: any) => `- AVOID: "${item.term}" -> USE INSTEAD: "${item.alternatives.join('" or "')}"`
+  );
+  let section = `
+FEDERAL COMPLIANCE REQUIREMENTS (2025):
+The following terms are flagged under current federal grant guidance.
+You MUST NOT use these terms anywhere in your response. Use the suggested alternatives instead.
+
+${lines.join('\n')}
+`;
+  if (customAvoidList.length > 0) {
+    section += `\nADDITIONAL ORGANIZATION AVOID LIST:\nDo not use these terms: ${customAvoidList.join(', ')}.\n`;
+  }
+  return section;
+}
+
+// ─── Server bootstrap ─────────────────────────────────────────────────────────
+async function startServer() {
+  const app = express();
+  const PORT = parseInt(process.env.PORT || '3000', 10);
+
+  // Security headers
+  app.use(helmet());
+  app.use(express.json({ limit: '10mb' }));
+
+  // ─── Auth middleware ────────────────────────────────────────────────────────
+  const requireAuth = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+    if (!token) {
+      return res.status(401).json({ error: 'Unauthorized: missing token.' });
+    }
+    const { data: { user }, error } = await supabase.auth.getUser(token);
+    if (error || !user) {
+      return res.status(401).json({ error: 'Unauthorized: invalid or expired token.' });
+    }
+    req.user = { id: user.id, email: user.email };
+    next();
+  };
+
+  // ─── Platform admin middleware ──────────────────────────────────────────────
+  // Runs AFTER requireAuth. Verifies the authenticated user has platform_role = 'platform_admin'.
+  const requirePlatformAdmin = async (req: AuthRequest, res: Response, next: NextFunction) => {
+    if (!supabaseAdmin) {
+      console.warn('requirePlatformAdmin skipped: supabaseAdmin not configured.');
+      return next();
+    }
+    const { data, error } = await supabaseAdmin
+      .from('profiles')
+      .select('platform_role')
+      .eq('id', req.user!.id)
+      .single();
+    if (error || data?.platform_role !== 'platform_admin') {
+      return res.status(403).json({ error: 'Forbidden: platform admin access required.' });
+    }
+    next();
+  };
+
+  // ─── Rate limiters ──────────────────────────────────────────────────────────
+  const matchRateLimit = rateLimit({
+    windowMs: 60 * 1000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests. Please wait a moment and try again.' },
+  });
+
+  const draftRateLimit = rateLimit({
+    windowMs: 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests. Please wait a moment and try again.' },
+  });
+
+  // ─── Admin: Users ───────────────────────────────────────────────────────────
+  // All admin routes use supabaseAdmin (service role) which bypasses RLS entirely.
+  // Auth is enforced at the Express layer via requireAuth + requirePlatformAdmin.
+
+  app.get('/api/admin/users', requireAuth, requirePlatformAdmin, async (req: AuthRequest, res: Response) => {
+    if (!supabaseAdmin) {
+      return res.status(503).json({ error: 'Database admin client not configured.' });
+    }
+    const [{ data: profiles, error: profilesError }, { data: memberships, error: membershipsError }] =
+      await Promise.all([
+        supabaseAdmin.from('profiles').select('*').is('deleted_at', null).order('created_at', { ascending: false }),
+        supabaseAdmin.from('organization_members').select('user_id, organization_id, role, organizations(name)').is('deleted_at', null),
+      ]);
+    if (profilesError) {
+      console.error('Admin users — profiles error:', profilesError);
+      return res.status(500).json({ error: profilesError.message });
+    }
+    if (membershipsError) {
+      console.error('Admin users — memberships error:', membershipsError);
+      return res.status(500).json({ error: membershipsError.message });
+    }
+    const membershipsByUser = (memberships ?? []).reduce<Record<string, any[]>>((acc, m: any) => {
+      if (!acc[m.user_id]) acc[m.user_id] = [];
+      acc[m.user_id].push(m);
+      return acc;
+    }, {});
+    res.json((profiles ?? []).map((u: any) => ({ ...u, _orgs: membershipsByUser[u.id] ?? [] })));
+  });
+
+  app.patch('/api/admin/users/:id/role', requireAuth, requirePlatformAdmin, async (req: AuthRequest, res: Response) => {
+    if (!supabaseAdmin) return res.status(503).json({ error: 'Database admin client not configured.' });
+    const { id } = req.params;
+    const { platform_role } = req.body;
+    if (!['user', 'platform_admin'].includes(platform_role)) {
+      return res.status(400).json({ error: 'Invalid platform_role. Must be "user" or "platform_admin".' });
+    }
+    if (id === req.user!.id && platform_role === 'user') {
+      return res.status(400).json({ error: 'Cannot demote your own platform admin role.' });
+    }
+    const { error } = await supabaseAdmin.from('profiles').update({ platform_role, updated_at: new Date().toISOString() }).eq('id', id);
+    if (error) { console.error('Admin update role error:', error); return res.status(500).json({ error: error.message }); }
+    res.json({ success: true });
+  });
+
+  app.patch('/api/admin/users/:id/deactivate', requireAuth, requirePlatformAdmin, async (req: AuthRequest, res: Response) => {
+    if (!supabaseAdmin) return res.status(503).json({ error: 'Database admin client not configured.' });
+    const { id } = req.params;
+    if (id === req.user!.id) return res.status(400).json({ error: 'Cannot deactivate your own account.' });
+    const { error } = await supabaseAdmin.from('profiles').update({ deleted_at: new Date().toISOString() }).eq('id', id);
+    if (error) { console.error('Admin deactivate user error:', error); return res.status(500).json({ error: error.message }); }
+    res.json({ success: true });
+  });
+
+  // ─── POST /api/match-grants ─────────────────────────────────────────────────
+  app.post('/api/match-grants', requireAuth, matchRateLimit, async (req: AuthRequest, res: Response) => {
+    if (!genAI) {
+      return res.status(503).json({ error: 'AI service not configured. Set GEMINI_API_KEY.' });
+    }
+    const { profile, grants } = req.body;
+    if (!profile || !grants || !Array.isArray(grants)) {
+      return res.status(400).json({ error: 'Invalid request. Requires profile and grants array.' });
+    }
+
+    console.log(`[match-grants] Processing ${grants.length} grants sequentially for: ${profile.name || 'unknown org'}`);
+
+    const aiConfig = await getAIConfig();
+    const orgInstructions = profile.custom_ai_instructions
+      ? `\nORGANIZATION-SPECIFIC INSTRUCTIONS:\n${profile.custom_ai_instructions}`
+      : '';
+
+    // Sequential processing — avoids saturating Gemini's concurrent-request limits.
+    // Promise.all over many grants was the root cause of all-zero scores (rate limit
+    // errors were silently caught per-grant and returned as match_score: 0).
+    const results: any[] = [];
+    for (const grant of grants) {
+      const prompt = `${aiConfig.matching_system_prompt}
+
+${aiConfig.matching_guidelines}
+${orgInstructions}
+
+ORGANIZATION:
+- Name: ${profile.name || 'Not provided'}
+- Type: ${profile.org_type || 'Not provided'}
+- Mission: ${profile.mission_statement || 'Not provided'}
+- Activities: ${profile.activities || 'Not provided'}
+- Keywords to Emphasize: ${Array.isArray(profile.emphasize_keywords) ? profile.emphasize_keywords.join(', ') : (profile.emphasize_keywords || 'None')}
+
+GRANT:
+- Title: ${grant.title}
+- Funder: ${grant.funder || 'Unknown'}
+- Description: ${grant.description}
+- Eligibility: ${grant.eligibility}
+- Category: ${grant.category || 'General'}
+
+OUTPUT:
+Return JSON with match_score (0–100) and a one-sentence match_reasoning.`;
+
+      try {
+        const response = await genAI.models.generateContent({
+          model: 'gemini-3-flash-preview',
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                match_score: { type: Type.NUMBER },
+                match_reasoning: { type: Type.STRING },
+              },
+              required: ['match_score', 'match_reasoning'],
+            },
+          },
+        });
+        const result = JSON.parse(response.text || '{}');
+        results.push({ ...grant, ...result });
+        // Brief pause between requests as a courtesy to the API
+        await new Promise(resolve => setTimeout(resolve, 150));
+      } catch (err: any) {
+        console.error(`Error matching grant ${grant.id}:`, err.message);
+        results.push({ ...grant, match_score: 0, match_reasoning: 'AI analysis unavailable.' });
+      }
+    }
+
+    res.json(results);
+  });
+
+  // ─── POST /api/generate-draft ───────────────────────────────────────────────
+  app.post('/api/generate-draft', requireAuth, draftRateLimit, async (req: AuthRequest, res: Response) => {
+    if (!genAI) {
+      return res.status(503).json({ error: 'AI service not configured. Set GEMINI_API_KEY.' });
+    }
+    const { profile, grant, question, config, files } = req.body;
+    if (!profile || !grant || !question) {
+      return res.status(400).json({ error: 'Invalid request. Requires profile, grant, and question.' });
+    }
+
+    // Validate files: max 5, PDF only
+    if (files && Array.isArray(files) && files.length > 5) {
+      return res.status(400).json({ error: 'Too many files. Maximum 5 PDFs allowed.' });
+    }
+
+    let sensitivityInstructions = '';
+    if (config?.useFederalCompliance) {
+      sensitivityInstructions = buildCompliancePromptSection(config.customAvoidList || []);
+    } else if (config?.customAvoidList?.length > 0) {
+      sensitivityInstructions = `\nORGANIZATION AVOID LIST:\nDo not use these terms: ${config.customAvoidList.join(', ')}.\n`;
+    }
+
+    const aiConfig = await getAIConfig();
+    const orgInstructions = profile.custom_ai_instructions
+      ? `\nORGANIZATION-SPECIFIC INSTRUCTIONS:\n${profile.custom_ai_instructions}`
+      : '';
+
+    const textPrompt = `${aiConfig.draft_system_prompt}
+
+${aiConfig.draft_guidelines}
+${orgInstructions}
+${sensitivityInstructions}
+
+GRANT: ${grant.title}
+FUNDER: ${grant.funder || 'Unknown'}
+GRANT DESCRIPTION: ${grant.description || 'Not provided'}
+
+ORGANIZATION: ${profile.name || 'Unknown'}
+MISSION: ${profile.mission_statement || 'Not provided'}
+ACTIVITIES: ${profile.activities || 'Not provided'}
+
+QUESTION TO ANSWER:
+"${question}"
+
+Write a complete, compelling response to this question on behalf of the organization.`;
+
+    try {
+      const parts: any[] = [{ text: textPrompt }];
+      if (files && Array.isArray(files)) {
+        for (const file of files) {
+          if (!file.type?.startsWith('application/pdf')) continue;
+          parts.push({ inlineData: { mimeType: file.type, data: file.data } });
+        }
+      }
+      const response = await genAI.models.generateContent({
+        model: 'gemini-3.1-pro-preview',
+        contents: { parts },
+      });
+      res.json({ text: response.text || 'No text generated.' });
+    } catch (error: any) {
+      console.error('Error generating draft:', error);
+      res.status(500).json({ error: 'Draft generation failed.' });
+    }
+  });
+
+  // ─── Dev: embed Vite as middleware; Prod: serve static dist ────────────────
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    app.use(express.static(path.join(__dirname, 'dist')));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Benvolo server running on http://localhost:${PORT}`);
+  });
+}
+
+startServer().catch(err => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

@@ -761,6 +761,21 @@ Items from the full codebase security + architecture review. Ordered by priority
 - [ ] Missing `htmlFor` on form labels in UserProfile.tsx and Onboarding.tsx.
 - [ ] Grant cards have no semantic landmark structure; bookmark `title` attribute should also be `aria-label`.
 
+### 🐛 Known Bugs (to diagnose & fix)
+
+- [ ] **Grant matching always returns 0% / "AI analysis unavailable."** — The Dashboard
+  and Search pages show every grant with `match_score: 0` and the string "AI analysis
+  unavailable." This exact string is the fallback returned inside the per-grant `catch`
+  block in `server.js` (line ~359), meaning `ai.models.generateContent()` is throwing
+  for every grant. The outer route guard (`if (!ai)`) would return 503 before this
+  point, so `GEMINI_API_KEY` is likely set but the call itself is failing. Root cause
+  unknown — most likely candidates: (a) invalid/wrong-region API key, (b) model name
+  `gemini-2.0-flash` not available on this key, (c) rate limit hit because all grants
+  are matched in parallel via `Promise.all`, (d) the org profile fields being sent are
+  empty (no mission statement / activities), so Gemini rejects as invalid input.
+  **To diagnose:** check Express server terminal for `Error matching grant <id>:`
+  log lines — the error message will identify the cause.
+
 ### ⚡ Performance
 - [ ] `savedGrantIds.includes()` is O(n) per card — convert to a `Set`.
 - [ ] `filteredGrants` in Search.tsx recomputes every render — add `useMemo`.

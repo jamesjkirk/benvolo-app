@@ -26,16 +26,16 @@ const GrantDraftingModal: React.FC<GrantDraftingModalProps> = ({ isOpen, onClose
 
   // Local Configuration State (Defaults to Profile Settings)
   const [config, setConfig] = useState<DraftingConfig>({
-    use_federal_compliance: profile.enable_federal_compliance || false,
-    custom_avoid_list: profile.custom_avoid_keywords || []
+    useFederalCompliance: profile.enable_federal_compliance || false,
+    customAvoidList: profile.custom_avoid_keywords || []
   });
 
   // Reset config when modal opens or profile changes
   useEffect(() => {
     if (isOpen) {
       setConfig({
-        use_federal_compliance: profile.enable_federal_compliance || false,
-        custom_avoid_list: profile.custom_avoid_keywords || []
+        useFederalCompliance: profile.enable_federal_compliance || false,
+        customAvoidList: profile.custom_avoid_keywords || []
       });
       setGeneratedText('');
       setFiles([]);
@@ -60,7 +60,7 @@ const GrantDraftingModal: React.FC<GrantDraftingModalProps> = ({ isOpen, onClose
   };
 
   const toggleFederalCompliance = () => {
-    setConfig(prev => ({ ...prev, use_federal_compliance: !prev.use_federal_compliance }));
+    setConfig(prev => ({ ...prev, useFederalCompliance: !prev.useFederalCompliance }));
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -208,7 +208,7 @@ const GrantDraftingModal: React.FC<GrantDraftingModalProps> = ({ isOpen, onClose
                 >
                   <span>
                     AI Sensitivity & Compliance Settings
-                    {config.use_federal_compliance ?
+                    {config.useFederalCompliance ?
                       <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-800">Federal Filter Active</span> :
                       <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800">Standard Mode</span>
                     }
@@ -224,7 +224,7 @@ const GrantDraftingModal: React.FC<GrantDraftingModalProps> = ({ isOpen, onClose
                           id="draft-federal-compliance"
                           name="draft-federal-compliance"
                           type="checkbox"
-                          checked={config.use_federal_compliance}
+                          checked={config.useFederalCompliance}
                           onChange={toggleFederalCompliance}
                           className="focus:ring-primary h-4 w-4 text-primary border-slate-300 rounded"
                         />
@@ -236,7 +236,7 @@ const GrantDraftingModal: React.FC<GrantDraftingModalProps> = ({ isOpen, onClose
                           <br/>
                           <span className="italic text-xs">Recommended for NSF/Federal grants. Disable for private foundations.</span>
                         </p>
-                        {config.use_federal_compliance && (
+                        {config.useFederalCompliance && (
                              <div className="mt-2 text-xs text-slate-500 bg-white p-2 border rounded">
                                  <strong>Active Filters:</strong> {FEDERAL_COMPLIANCE_LIST_2025.slice(0, 5).map(i => i.term).join(", ")}... (+{FEDERAL_COMPLIANCE_LIST_2025.length - 5} more)
                              </div>
