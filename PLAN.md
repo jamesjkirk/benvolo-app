@@ -716,3 +716,54 @@ For platform admins:
 | M3 | Email Invitation Flow | Medium | High | M1 |
 | M4 | URL Routing (React Router) | High | Medium | M1 |
 | M5 | Platform Admin Impersonation | High | Medium | M4 |
+
+---
+
+## 10. Engineering Backlog (from Feb 2026 audit)
+
+Items from the full codebase security + architecture review. Ordered by priority within each group.
+
+### 🔴 Security (done)
+- [x] Privilege escalation: Postgres trigger blocks `platform_role` self-promotion
+- [x] JWT auth middleware on all Express AI routes (`requireAuth`)
+- [x] Rate limiting: express-rate-limit on AI endpoints (30/min match, 20/min draft)
+- [x] Profile email lookup RLS policy — org admins can now invite team members by email lookup
+- [x] `custom_ai_instructions` added to `OrganizationProfile` type (eliminates `as any` casts)
+- [x] Dead `urls` param removed from `geminiService.ts` and `server.js`
+
+### 🔧 Stability (current)
+- [ ] **Render-time state mutation** — `renderContent()` calls `setCurrentView` during render (App.tsx). Fix: derive `effectiveView` without mutating; add guard `useEffect`.
+- [ ] **Dashboard AI re-fetch on object identity** — `useEffect([profile])` fires on every new object ref. Fix: `[profile?.id, profile?.updated_at]`.
+- [ ] **Helmet security headers** — no HTTP security headers on the Express server. Install `helmet`.
+- [ ] **File upload validation** — `/api/generate-draft` accepts any MIME type, any file count. Add PDF-only MIME check and max file count.
+- [ ] **Swallowed errors** — `fetchOrgStats` (3 queries) and `fetchSavedGrants` silently ignore Supabase errors. Show toast on failure.
+
+### 🏗️ Architecture (next sprint)
+- [ ] **React Context** — Dashboard takes 11 props, Sidebar takes 9. Extract `AuthContext`, `OrgContext`, `NavigationContext`.
+- [ ] **URL-based routing** — adopt React Router (see Phase M4 above).
+- [ ] **Parallelize `fetchData` queries** — first 4 queries in `fetchData` are sequential but independent.
+- [ ] **Missing DB indexes** — add `pipeline_entries(organization_id, status)`, `organization_members(user_id)`, `projects(organization_id, status)`.
+- [ ] **Compliance settings RLS** — `organization_compliance_settings` `for all` policy lets viewers modify compliance settings. Restrict to admins/editors.
+
+### 🧹 Code Quality
+- [ ] Duplicated utilities: `getOrgColor`/`getOrgInitials` in OrgCard.tsx and OrgSwitcher.tsx → extract to `lib/orgUtils.ts`.
+- [ ] `baseInputStyles` redeclared locally in Settings.tsx and UserProfile.tsx instead of importing from constants.
+- [ ] Loading spinner SVG copy-pasted in 5 places → extract `<Spinner />` component.
+- [ ] `AI_CONFIG_DEFAULTS` in server.js duplicates `DEFAULT_PROMPTS` in AdminAIConfig.tsx.
+- [ ] Unused exports: `Badge` import in AdminOrganizations.tsx, `sharedInputStyles` in Settings.tsx, `ComplianceTerm` from complianceList.ts.
+- [ ] `as unknown as OrgMembership[]` double cast in App.tsx:181 — type the Supabase query response properly.
+- [ ] 6 `any` type instances across App.tsx, Auth.tsx, AdminOrganizations.tsx, AdminUsers.tsx.
+- [ ] `OrganizationProfile` has all-optional fields; at least `id` and `name` should be required.
+
+### ♿ Accessibility
+- [ ] Modals lack focus trapping, Escape key handling, and focus restoration (ConfirmModal, ProjectForm, GrantDraftingModal, NewOrgModal).
+- [ ] Custom dropdowns (OrgSwitcher, Header) lack keyboard arrow-key navigation.
+- [ ] Missing `htmlFor` on form labels in UserProfile.tsx and Onboarding.tsx.
+- [ ] Grant cards have no semantic landmark structure; bookmark `title` attribute should also be `aria-label`.
+
+### ⚡ Performance
+- [ ] `savedGrantIds.includes()` is O(n) per card — convert to a `Set`.
+- [ ] `filteredGrants` in Search.tsx recomputes every render — add `useMemo`.
+- [ ] `handleToggleSaveGrant` and other App.tsx handlers not wrapped in `useCallback`.
+- [ ] Large list virtualization — Search page renders all grants as DOM nodes.
+- [ ] Password change form in UserProfile is simulated (`alert()`) — implement via `supabase.auth.updateUser` or remove.

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
 import rateLimit from 'express-rate-limit';
+import helmet from 'helmet';
 import { FEDERAL_COMPLIANCE_LIST_2025 } from './data/complianceList.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -12,6 +13,9 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+
+// Security headers (X-Frame-Options, X-Content-Type-Options, HSTS, etc.)
+app.use(helmet());
 
 app.use(express.json({ limit: '10mb' }));
 
@@ -286,11 +290,15 @@ ${sensitivityInstructions}`;
     const parts = [{ text: textPrompt }];
 
     // Add file context (base64-encoded PDFs from frontend)
+    // Validate: PDF only, max 5 files, non-empty data
+    const MAX_FILES = 5;
+    const ALLOWED_MIME = 'application/pdf';
     if (files && Array.isArray(files)) {
-      for (const file of files) {
-        if (file.data && file.mime_type) {
-          parts.push({ inlineData: { mimeType: file.mime_type, data: file.data } });
-        }
+      const validFiles = files.slice(0, MAX_FILES).filter(
+        f => f.data && typeof f.data === 'string' && f.mime_type === ALLOWED_MIME
+      );
+      for (const file of validFiles) {
+        parts.push({ inlineData: { mimeType: file.mime_type, data: file.data } });
       }
     }
 

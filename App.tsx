@@ -102,7 +102,12 @@ export default function App() {
       .select('grant_id, organization_id')
       .in('organization_id', orgIds)
       .eq('status', 'saved');
-    if (!error && data) {
+    if (error) {
+      console.error('fetchSavedGrants error:', error);
+      toast.error('Failed to load saved grants.');
+      return;
+    }
+    if (data) {
       setSavedGrantIds(data.map(item => item.grant_id));
       // Build per-org count map for OrgCard
       const counts: Record<string, number> = {};
@@ -118,26 +123,29 @@ export default function App() {
     if (orgIds.length === 0) { setOrgStatsMap({}); return; }
 
     // Pipeline status counts across all orgs in one query
-    const { data: pipelineData } = await supabase
+    const { data: pipelineData, error: pipelineError } = await supabase
       .from('pipeline_entries')
       .select('organization_id, status, match_score')
       .in('organization_id', orgIds)
       .is('deleted_at', null);
+    if (pipelineError) console.error('fetchOrgStats pipeline error:', pipelineError);
 
     // Team member counts per org
-    const { data: teamData } = await supabase
+    const { data: teamData, error: teamError } = await supabase
       .from('organization_members')
       .select('organization_id')
       .in('organization_id', orgIds)
       .is('deleted_at', null);
+    if (teamError) console.error('fetchOrgStats team error:', teamError);
 
     // Active project counts per org
-    const { data: projectData } = await supabase
+    const { data: projectData, error: projectError } = await supabase
       .from('projects')
       .select('organization_id')
       .in('organization_id', orgIds)
       .eq('status', 'active')
       .is('deleted_at', null);
+    if (projectError) console.error('fetchOrgStats project error:', projectError);
 
     // Build stats map
     const stats: Record<string, OrgStats> = {};
@@ -341,20 +349,33 @@ export default function App() {
     }
   };
 
+  // Guard effect: correct unauthorized/impossible currentView state after render.
+  // Moving these setCurrentView calls out of renderContent prevents state mutations
+  // during render, which React warns about and can cause infinite render loops.
+  const orgScopedViews: View[] = ['search', 'saved-grants', 'settings', 'org-projects', 'org-team'];
+  useEffect(() => {
+    if (!userProfile) return;
+    if (currentView.startsWith('admin-') && userProfile.platform_role !== 'platform_admin') {
+      setCurrentView('dashboard');
+    }
+  }, [currentView, userProfile]);
+
+  useEffect(() => {
+    if (!organizationProfile && orgScopedViews.includes(currentView)) {
+      setCurrentView('dashboard');
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentView, organizationProfile]);
+
   const renderContent = () => {
     if (!userProfile) return null;
 
-    // Guard: platform admin views require platform_admin role
-    const isAdminView = currentView.startsWith('admin-');
-    if (isAdminView && userProfile.platform_role !== 'platform_admin') {
-      setCurrentView('dashboard');
+    // On the render cycle where the guard effects above fire, fall back to
+    // Dashboard while the state update propagates — avoids a null/blank frame.
+    if (currentView.startsWith('admin-') && userProfile.platform_role !== 'platform_admin') {
       return null;
     }
-
-    // Org-scoped views require an active org profile
-    const orgScopedViews: View[] = ['search', 'saved-grants', 'settings', 'org-projects', 'org-team'];
     if (orgScopedViews.includes(currentView) && !organizationProfile) {
-      setCurrentView('dashboard');
       return null;
     }
 

@@ -108,7 +108,11 @@ const Dashboard: React.FC<DashboardProps> = ({
     };
 
     fetchMatches();
-  }, [profile]);
+  // profile?.id ensures we re-run when switching orgs;
+  // profile?.updated_at ensures we re-run after the profile is saved (invalidating cached scores).
+  // Using the object reference directly would re-run on every App re-render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id, profile?.updated_at]);
 
   const handleOpenDraftModal = (grant: Grant) => {
     setSelectedGrantForDraft(grant);
