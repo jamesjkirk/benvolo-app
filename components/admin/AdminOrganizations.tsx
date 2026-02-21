@@ -54,7 +54,7 @@ const OrgDetail: React.FC<OrgDetailProps> = ({ org, onClose, onSaved, onDeleted 
     activities: org.activities ?? '',
     org_type: org.org_type ?? 'non-profit',
     annual_income: org.annual_income != null ? String(org.annual_income) : '',
-    emphasize_keywords: org.emphasize_keywords ?? '',
+    emphasize_keywords: Array.isArray(org.emphasize_keywords) ? org.emphasize_keywords.join(', ') : (org.emphasize_keywords ?? ''),
     enable_federal_compliance: org.enable_federal_compliance ?? false,
     custom_ai_instructions: (org as any).custom_ai_instructions ?? '',
   });
@@ -93,7 +93,7 @@ const OrgDetail: React.FC<OrgDetailProps> = ({ org, onClose, onSaved, onDeleted 
         activities: form.activities,
         org_type: form.org_type,
         annual_income: form.annual_income ? Number(form.annual_income) : null,
-        emphasize_keywords: form.emphasize_keywords,
+        emphasize_keywords: form.emphasize_keywords.split(',').map(k => k.trim()).filter(Boolean),
         enable_federal_compliance: form.enable_federal_compliance,
         custom_ai_instructions: form.custom_ai_instructions,
         updated_at: new Date().toISOString(),
@@ -263,25 +263,29 @@ const OrgDetail: React.FC<OrgDetailProps> = ({ org, onClose, onSaved, onDeleted 
           {/* ── Members ── */}
           <section>
             <h3 className="text-sm font-semibold text-slate-700 uppercase tracking-wider mb-4">Members</h3>
-            <form onSubmit={handleAddMember} className="flex gap-2 mb-4">
+            <form onSubmit={handleAddMember} className="space-y-2 mb-1">
               <input
                 type="email"
+                required
                 value={addEmail}
                 onChange={e => setAddEmail(e.target.value)}
-                placeholder="user@example.com"
-                className={`${baseInputStyles} flex-1`}
+                placeholder="colleague@example.com"
+                className={`${baseInputStyles} w-full`}
               />
-              <select value={addRole} onChange={e => setAddRole(e.target.value as typeof addRole)} className={`${baseInputStyles} w-32`}>
-                {ORG_MEMBER_ROLES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
-              </select>
-              <button
-                type="submit"
-                disabled={addingMember}
-                className="px-3 py-2 text-sm font-medium text-white bg-primary rounded-md hover:bg-primary-hover transition-colors disabled:opacity-60 whitespace-nowrap"
-              >
-                <PlusIcon className="w-4 h-4" />
-              </button>
+              <div className="flex gap-2">
+                <select value={addRole} onChange={e => setAddRole(e.target.value as typeof addRole)} className={`${baseInputStyles} flex-1`}>
+                  {ORG_MEMBER_ROLES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
+                </select>
+                <button
+                  type="submit"
+                  disabled={addingMember}
+                  className="px-4 py-2 text-sm font-medium text-white bg-primary rounded-md hover:bg-primary-hover transition-colors disabled:opacity-60 whitespace-nowrap"
+                >
+                  {addingMember ? 'Adding…' : 'Add Member'}
+                </button>
+              </div>
             </form>
+            <p className="text-xs text-slate-500 mb-4">The user must already have a Benvolo account.</p>
 
             {membersLoading ? (
               <p className="text-sm text-slate-400">Loading members…</p>
@@ -383,7 +387,7 @@ const NewOrgModal: React.FC<NewOrgModalProps> = ({ onClose, onCreated }) => {
       activities: form.activities,
       org_type: form.org_type,
       annual_income: form.annual_income ? Number(form.annual_income) : null,
-      emphasize_keywords: form.emphasize_keywords,
+      emphasize_keywords: form.emphasize_keywords.split(',').map(k => k.trim()).filter(Boolean),
       enable_federal_compliance: form.enable_federal_compliance,
       custom_ai_instructions: form.custom_ai_instructions,
     });

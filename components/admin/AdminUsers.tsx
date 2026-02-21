@@ -8,6 +8,16 @@ import ScrollTable from '../ui/ScrollTable';
 import ConfirmModal from '../ui/ConfirmModal';
 import { XIcon, ShieldIcon, TrashIcon } from '../icons';
 
+// ─── Auth helper (mirrors geminiService pattern) ──────────────────────────────
+
+const getAuthHeaders = async (): Promise<Record<string, string>> => {
+  const { data: { session } } = await supabase.auth.getSession();
+  return {
+    'Content-Type': 'application/json',
+    ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+  };
+};
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface UserRow extends UserProfile {
@@ -35,34 +45,47 @@ const UserDetail: React.FC<UserDetailProps> = ({ user, currentUserId, onClose, o
 
   const handleRoleChange = async (newRole: 'user' | 'platform_admin') => {
     setSaving(true);
-    const { error } = await supabase
-      .from('profiles')
-      .update({ platform_role: newRole, updated_at: new Date().toISOString() })
-      .eq('id', user.id);
-    if (error) {
-      toast.error('Failed to update platform role.');
-    } else {
+    try {
+      const resp = await fetch(`/api/admin/users/${user.id}/role`, {
+        method: 'PATCH',
+        headers: await getAuthHeaders(),
+        body: JSON.stringify({ platform_role: newRole }),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to update platform role.');
+      }
       setPlatformRole(newRole);
-      toast.success(`${user.full_name || user.email} is now a ${newRole === 'platform_admin' ? 'Platform Admin' : 'standard user'}.`);
+      toast.success(
+        `${user.full_name || user.email} is now a ${newRole === 'platform_admin' ? 'Platform Admin' : 'standard user'}.`
+      );
       onUpdated();
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to update platform role.');
+    } finally {
+      setSaving(false);
+      setConfirmPromote(false);
     }
-    setSaving(false);
-    setConfirmPromote(false);
   };
 
   const handleSoftDelete = async () => {
-    const { error } = await supabase
-      .from('profiles')
-      .update({ deleted_at: new Date().toISOString() })
-      .eq('id', user.id);
-    if (error) {
-      toast.error('Failed to deactivate user.');
-    } else {
+    try {
+      const resp = await fetch(`/api/admin/users/${user.id}/deactivate`, {
+        method: 'PATCH',
+        headers: await getAuthHeaders(),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to deactivate user.');
+      }
       toast.success(`${user.full_name || user.email} deactivated.`);
       onUpdated();
       onClose();
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to deactivate user.');
+    } finally {
+      setConfirmDelete(false);
     }
-    setConfirmDelete(false);
   };
 
   const formatDate = (d?: string) =>
@@ -219,21 +242,21 @@ const AdminUsers: React.FC<AdminUsersProps> = ({ currentUserId }) => {
 
   const fetchUsers = useCallback(async () => {
     setLoading(true);
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*, organization_members(organization_id, role, organizations(name))')
-      .is('deleted_at', null)
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      toast.error('Failed to load users.');
-    } else {
-      setUsers((data ?? []).map((u: any) => ({
-        ...u,
-        _orgs: u.organization_members ?? [],
-      })));
+    try {
+      const resp = await fetch('/api/admin/users', {
+        headers: await getAuthHeaders(),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to load users.');
+      }
+      const data: UserRow[] = await resp.json();
+      setUsers(data);
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to load users.');
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, []);
 
   useEffect(() => { fetchUsers(); }, [fetchUsers]);

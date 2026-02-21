@@ -18,7 +18,7 @@ export interface OrganizationProfile {
     | 'government-entity'
     | 'other';
   annual_income?: number;
-  emphasize_keywords?: string;
+  emphasize_keywords?: string[];   // text[] in Postgres
 
   // AI
   custom_ai_instructions?: string;

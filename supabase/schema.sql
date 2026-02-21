@@ -367,6 +367,11 @@ create trigger set_updated_at_organizations before update on organizations
 -- Profiles
 do $$
 begin
+  -- created_at was omitted from the original CREATE TABLE; backfill it now.
+  -- Existing rows get now() as a safe default; new rows will get the insert time.
+  if not exists (select 1 from information_schema.columns where table_name = 'profiles' and column_name = 'created_at') then
+    alter table profiles add column created_at timestamptz default now();
+  end if;
   if not exists (select 1 from information_schema.columns where table_name = 'profiles' and column_name = 'deleted_at') then
     alter table profiles add column deleted_at timestamptz;
   end if;

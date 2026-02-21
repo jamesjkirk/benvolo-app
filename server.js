@@ -164,7 +164,131 @@ ${lines.join('\n')}
   return section;
 }
 
+// --- Admin Middleware ---
+// Runs AFTER requireAuth. Verifies the authenticated user is a platform_admin.
+async function requirePlatformAdmin(req, res, next) {
+  if (!supabaseAdmin) {
+    // Dev fallback: no Supabase configured, skip the check but warn loudly.
+    console.warn('requirePlatformAdmin skipped: supabaseAdmin not configured.');
+    return next();
+  }
+  const { data, error } = await supabaseAdmin
+    .from('profiles')
+    .select('platform_role')
+    .eq('id', req.user.id)
+    .single();
+
+  if (error || data?.platform_role !== 'platform_admin') {
+    return res.status(403).json({ error: 'Forbidden: platform admin access required.' });
+  }
+  next();
+}
+
 // --- API ROUTES ---
+
+// ── Admin: Users ──────────────────────────────────────────────────────────────
+// All admin routes use supabaseAdmin (service role) which bypasses RLS entirely.
+// Auth is enforced at the Express layer via requireAuth + requirePlatformAdmin.
+// This avoids every PostgREST schema-cache / FK issue caused by the anon client.
+
+// GET /api/admin/users  — list all active users with their org memberships
+app.get('/api/admin/users', requireAuth, requirePlatformAdmin, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: 'Database admin client not configured.' });
+  }
+
+  const [{ data: profiles, error: profilesError }, { data: memberships, error: membershipsError }] =
+    await Promise.all([
+      supabaseAdmin
+        .from('profiles')
+        .select('*')
+        .is('deleted_at', null)
+        .order('created_at', { ascending: false }),
+      supabaseAdmin
+        .from('organization_members')
+        .select('user_id, organization_id, role, organizations(name)')
+        .is('deleted_at', null),
+    ]);
+
+  if (profilesError) {
+    console.error('Admin users — profiles error:', profilesError);
+    return res.status(500).json({ error: profilesError.message });
+  }
+  if (membershipsError) {
+    console.error('Admin users — memberships error:', membershipsError);
+    return res.status(500).json({ error: membershipsError.message });
+  }
+
+  // Group memberships by user_id and join to profiles in JS
+  const membershipsByUser = (memberships ?? []).reduce((acc, m) => {
+    if (!acc[m.user_id]) acc[m.user_id] = [];
+    acc[m.user_id].push(m);
+    return acc;
+  }, {});
+
+  const users = (profiles ?? []).map(u => ({
+    ...u,
+    _orgs: membershipsByUser[u.id] ?? [],
+  }));
+
+  res.json(users);
+});
+
+// PATCH /api/admin/users/:id/role  — update a user's platform_role
+app.patch('/api/admin/users/:id/role', requireAuth, requirePlatformAdmin, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: 'Database admin client not configured.' });
+  }
+
+  const { id } = req.params;
+  const { platform_role } = req.body;
+
+  if (!['user', 'platform_admin'].includes(platform_role)) {
+    return res.status(400).json({ error: 'Invalid platform_role. Must be "user" or "platform_admin".' });
+  }
+  // Prevent platform admins from demoting themselves
+  if (id === req.user.id && platform_role === 'user') {
+    return res.status(400).json({ error: 'Cannot demote your own platform admin role.' });
+  }
+
+  const { error } = await supabaseAdmin
+    .from('profiles')
+    .update({ platform_role, updated_at: new Date().toISOString() })
+    .eq('id', id);
+
+  if (error) {
+    console.error('Admin update role error:', error);
+    return res.status(500).json({ error: error.message });
+  }
+  res.json({ success: true });
+});
+
+// PATCH /api/admin/users/:id/deactivate  — soft-delete a user profile
+app.patch('/api/admin/users/:id/deactivate', requireAuth, requirePlatformAdmin, async (req, res) => {
+  if (!supabaseAdmin) {
+    return res.status(503).json({ error: 'Database admin client not configured.' });
+  }
+
+  const { id } = req.params;
+
+  // Prevent self-deactivation
+  if (id === req.user.id) {
+    return res.status(400).json({ error: 'Cannot deactivate your own account.' });
+  }
+
+  const { error } = await supabaseAdmin
+    .from('profiles')
+    .update({ deleted_at: new Date().toISOString() })
+    .eq('id', id);
+
+  if (error) {
+    console.error('Admin deactivate user error:', error);
+    return res.status(500).json({ error: error.message });
+  }
+  res.json({ success: true });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 // POST /api/match-grants
 app.post('/api/match-grants', requireAuth, matchRateLimit, async (req, res) => {
