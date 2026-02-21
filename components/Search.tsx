@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { mockGrants } from '../data/mockGrants';
-import { SearchIcon, BookmarkIcon } from './icons';
+import { SearchIcon } from './icons';
+import GrantCard from './GrantCard';
 import { useOrgContext } from '../context/OrgContext';
 
 const Search: React.FC = () => {
@@ -51,32 +52,15 @@ const Search: React.FC = () => {
       </div>
       
       <div className="space-y-4">
-        {filteredGrants.map(grant => {
-          const isSaved = savedGrantIds.includes(grant.id);
-          return (
-            <div key={grant.id} className="bg-white p-6 rounded-lg shadow-sm border border-slate-200 hover:shadow-md transition-shadow relative">
-               <div className="flex justify-between items-start pr-10">
-                <h3 className="text-lg font-bold text-primary">{grant.title}</h3>
-              </div>
-              
-              <button
-                onClick={() => onToggleSave(grant.id)}
-                className={`absolute top-6 right-6 p-1 rounded-full hover:bg-slate-100 transition-colors focus:outline-none ${isSaved ? 'text-primary' : 'text-slate-300 hover:text-primary'}`}
-                title={isSaved ? "Remove from Saved" : "Save Grant"}
-              >
-                <BookmarkIcon solid={isSaved} className="w-6 h-6" />
-              </button>
-
-              <p className="text-sm text-slate-500 mb-2">{grant.funder}</p>
-              <p className="text-slate-700 text-sm mb-4">{grant.description}</p>
-              <div className="flex justify-between items-center text-sm text-slate-600">
-                <span className="font-medium">Amount: <span className="text-green-600 font-semibold">${grant.amount.toLocaleString()}</span></span>
-                <span className="font-medium">Deadline: <span className="text-red-600 font-semibold">{new Date(grant.deadline).toLocaleDateString()}</span></span>
-                <span className="font-medium bg-slate-100 text-slate-700 px-2 py-1 rounded-md">{grant.category}</span>
-              </div>
-            </div>
-          );
-        })}
+        {filteredGrants.map(grant => (
+          <GrantCard
+            key={grant.id}
+            grant={grant}
+            isSaved={savedGrantIds.includes(grant.id)}
+            onToggleSave={() => onToggleSave(grant.id)}
+            showCategory
+          />
+        ))}
         {filteredGrants.length === 0 && (
           <div className="text-center py-10 bg-white rounded-lg border border-slate-200">
             <h3 className="text-lg font-semibold text-slate-700">No Grants Found</h3>

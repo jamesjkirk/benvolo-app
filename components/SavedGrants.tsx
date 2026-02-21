@@ -1,6 +1,7 @@
 import React from 'react';
 import { mockGrants } from '../data/mockGrants';
 import { BookmarkIcon } from './icons';
+import GrantCard from './GrantCard';
 import { useOrgContext } from '../context/OrgContext';
 
 const SavedGrants: React.FC = () => {
@@ -27,30 +28,13 @@ const SavedGrants: React.FC = () => {
       ) : (
         <div className="space-y-4">
           {savedGrants.map(grant => (
-            <div key={grant.id} className="bg-white p-6 rounded-lg shadow-sm border border-slate-200 hover:shadow-md transition-shadow relative">
-              <div className="flex justify-between items-start pr-10">
-                <div>
-                  <h3 className="text-lg font-bold text-primary">{grant.title}</h3>
-                  <p className="text-sm text-slate-500 mb-2">{grant.funder}</p>
-                </div>
-              </div>
-              
-              <button
-                onClick={() => onToggleSave(grant.id)}
-                className="absolute top-6 right-6 text-primary hover:text-primary-hover focus:outline-none transition-colors"
-                title="Remove from Saved"
-              >
-                 <BookmarkIcon solid={true} className="w-6 h-6" />
-              </button>
-
-              <p className="text-slate-700 text-sm mb-4">{grant.description}</p>
-              
-              <div className="flex justify-between items-center text-sm text-slate-600 pt-2 border-t border-slate-100 mt-2">
-                <span className="font-medium">Amount: <span className="text-green-600 font-semibold">${grant.amount.toLocaleString()}</span></span>
-                <span className="font-medium">Deadline: <span className="text-red-600 font-semibold">{new Date(grant.deadline).toLocaleDateString()}</span></span>
-                <span className="font-medium bg-slate-100 text-slate-700 px-2 py-1 rounded-md">{grant.category}</span>
-              </div>
-            </div>
+            <GrantCard
+              key={grant.id}
+              grant={grant}
+              isSaved={true}
+              onToggleSave={() => onToggleSave(grant.id)}
+              showCategory
+            />
           ))}
         </div>
       )}

@@ -3,16 +3,11 @@ import type { GrantMatch, Grant, View } from '../types';
 import { geminiService } from '../services/geminiService';
 import { supabase } from '../lib/supabase';
 import { mockGrants } from '../data/mockGrants';
-import { BookmarkIcon } from './icons';
 import GrantDraftingModal from './GrantDraftingModal';
+import GrantCard from './GrantCard';
 import OrgCard from './OrgCard';
 import { useAppContext } from '../context/AppContext';
 import { useOrgContext } from '../context/OrgContext';
-
-const ScoreBadge: React.FC<{ score: number }> = ({ score }) => {
-  const color = score > 85 ? 'bg-green-100 text-green-800' : score > 60 ? 'bg-yellow-100 text-yellow-800' : 'bg-red-100 text-red-800';
-  return <span className={`px-2.5 py-1 text-xs font-semibold rounded-full ${color}`}>{score}% Match</span>;
-};
 
 const Dashboard: React.FC = () => {
   const { userProfile, setCurrentView } = useAppContext();
@@ -100,7 +95,7 @@ const Dashboard: React.FC = () => {
   };
 
   // Derive first name for greeting
-  const firstName = userProfile.full_name?.split(' ')[0] || 'there';
+  const firstName = userProfile?.full_name?.split(' ')[0] || 'there';
 
   // ─── Cross-org view (activeOrgId === null) ───────────────────────────────
   if (activeOrgId === null) {
@@ -160,47 +155,17 @@ const Dashboard: React.FC = () => {
             {error && <p className="text-red-500 text-sm">{error}</p>}
 
             <div className="space-y-4">
-              {matches.map(grant => {
-                const isSaved = savedGrantIds.includes(grant.id);
-                return (
-                  <div key={grant.id} className="bg-white p-6 rounded-lg shadow-sm border border-slate-200 hover:shadow-lg transition-shadow relative">
-                    <div className="flex justify-between items-start pr-8">
-                      <div>
-                        <h3 className="text-base font-bold text-primary">{grant.title}</h3>
-                        <p className="text-sm text-slate-500">{grant.funder}</p>
-                      </div>
-                      <ScoreBadge score={grant.match_score} />
-                    </div>
-
-                    {/* Bookmark disabled in cross-org view — saving requires an org context */}
-                    <button
-                      disabled
-                      title="Select an organization to save grants"
-                      className="absolute top-6 right-6 p-1 rounded-full text-slate-200 cursor-not-allowed"
-                    >
-                      <BookmarkIcon solid={isSaved} className="w-6 h-6" />
-                    </button>
-
-                    <p className="text-slate-600 mt-3 text-sm">{grant.match_reasoning}</p>
-
-                    <div className="mt-4 pt-4 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center text-sm gap-4">
-                      <div className="flex space-x-4">
-                        <p className="text-slate-600 font-medium">Amount: <span className="text-green-600 font-semibold">${grant.amount.toLocaleString()}</span></p>
-                        <p className="text-slate-600 font-medium">Deadline: <span className="text-red-600 font-semibold">{new Date(grant.deadline).toLocaleDateString()}</span></p>
-                      </div>
-                      <button
-                        onClick={() => handleOpenDraftModal(grant)}
-                        className="w-full sm:w-auto px-4 py-2 bg-secondary text-white rounded-md hover:bg-opacity-90 transition-colors font-medium text-sm flex items-center justify-center"
-                      >
-                        <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path>
-                        </svg>
-                        Draft Response
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+              {matches.map(grant => (
+                <GrantCard
+                  key={grant.id}
+                  grant={grant}
+                  isSaved={savedGrantIds.includes(grant.id)}
+                  // No onToggleSave — bookmark disabled in cross-org view; saving requires an org context
+                  onDraft={handleOpenDraftModal}
+                  matchScore={grant.match_score}
+                  matchReasoning={grant.match_reasoning}
+                />
+              ))}
             </div>
 
             {/* Prompt to drill into org to save */}
@@ -378,46 +343,17 @@ const Dashboard: React.FC = () => {
           {!loading && !error && matches.length === 0 && <p className="text-slate-600">No grant recommendations found at this time.</p>}
 
           <div className="space-y-4">
-            {matches.map(grant => {
-              const isSaved = savedGrantIds.includes(grant.id);
-              return (
-                <div key={grant.id} className="bg-white p-6 rounded-lg shadow-sm border border-slate-200 hover:shadow-lg transition-shadow duration-300 relative group">
-                  <div className="flex justify-between items-start pr-8">
-                    <div>
-                      <h3 className="text-lg font-bold text-primary">{grant.title}</h3>
-                      <p className="text-sm text-slate-500">{grant.funder}</p>
-                    </div>
-                    <ScoreBadge score={grant.match_score} />
-                  </div>
-
-                  <button
-                    onClick={() => onToggleSave(grant.id)}
-                    className={`absolute top-6 right-6 p-1 rounded-full hover:bg-slate-100 transition-colors focus:outline-none ${isSaved ? 'text-primary' : 'text-slate-300 hover:text-primary'}`}
-                    title={isSaved ? "Remove from Saved" : "Save Grant"}
-                  >
-                    <BookmarkIcon solid={isSaved} className="w-6 h-6" />
-                  </button>
-
-                  <p className="text-slate-700 mt-3 text-sm">{grant.match_reasoning}</p>
-
-                  <div className="mt-4 pt-4 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-center text-sm gap-4">
-                    <div className="flex space-x-4">
-                      <p className="text-slate-600 font-medium">Amount: <span className="text-green-600 font-semibold">${grant.amount.toLocaleString()}</span></p>
-                      <p className="text-slate-600 font-medium">Deadline: <span className="text-red-600 font-semibold">{new Date(grant.deadline).toLocaleDateString()}</span></p>
-                    </div>
-                    <button
-                      onClick={() => handleOpenDraftModal(grant)}
-                      className="w-full sm:w-auto px-4 py-2 bg-secondary text-white rounded-md hover:bg-opacity-90 transition-colors font-medium text-sm flex items-center justify-center"
-                    >
-                      <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path>
-                      </svg>
-                      Draft Response
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+            {matches.map(grant => (
+              <GrantCard
+                key={grant.id}
+                grant={grant}
+                isSaved={savedGrantIds.includes(grant.id)}
+                onToggleSave={() => onToggleSave(grant.id)}
+                onDraft={handleOpenDraftModal}
+                matchScore={grant.match_score}
+                matchReasoning={grant.match_reasoning}
+              />
+            ))}
           </div>
         </div>
       )}

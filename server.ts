@@ -94,9 +94,10 @@ async function getAIConfig(): Promise<typeof AI_CONFIG_DEFAULTS> {
       return AI_CONFIG_DEFAULTS;
     }
     const dbMap = Object.fromEntries((data ?? []).map((r: any) => [r.key, r.value]));
-    _aiConfigCache = { ...AI_CONFIG_DEFAULTS, ...dbMap };
+    const merged = { ...AI_CONFIG_DEFAULTS, ...dbMap };
+    _aiConfigCache = merged;
     _aiConfigCachedAt = now;
-    return _aiConfigCache;
+    return merged;
   } catch (err: any) {
     console.warn('Unexpected error fetching ai_config — using defaults:', err.message);
     return AI_CONFIG_DEFAULTS;
