@@ -234,10 +234,25 @@ async function startServer() {
 
   // Security headers.
   // In dev, disable CSP entirely — Vite's HMR requires inline scripts and ws:// connections
-  // that would otherwise be blocked. CSP is enforced in production only.
+  // that would otherwise be blocked. In production, use explicit CSP that allows Supabase.
+  //
+  // IMPORTANT: helmet's default CSP is `default-src 'self'` which blocks ALL external
+  // connections — including Supabase Auth, API, and Realtime. The OAuth redirect loop
+  // was caused by this: after Google redirected back with #access_token in the URL,
+  // auth-js tried to call supabase.co/auth/v1/user to verify the token, but the
+  // browser silently blocked the request due to CSP, so session was always null.
   app.use(
     helmet({
-      contentSecurityPolicy: isDev ? false : undefined,
+      contentSecurityPolicy: isDev ? false : {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", "data:", "https:"],
+          fontSrc: ["'self'", "data:"],
+          connectSrc: ["'self'", "https://*.supabase.co", "wss://*.supabase.co"],
+        },
+      },
     })
   );
   app.use(express.json({ limit: '10mb' }));
