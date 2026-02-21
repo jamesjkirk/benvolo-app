@@ -883,3 +883,74 @@ Once grants are ingested at scale (Phase B1/B2), the matching flow should shift 
 
 This is the architecture that makes Benvolo work at "thousands of grants" scale. The `grants.embedding` and `organizations.embedding` columns are already in the schema — they just need to be populated. Building the embedding pipeline is a **Sprint 7 / Phase B2 dependency**.
 
+---
+
+## Section 12 — Multi-Org Auth Architecture & Future Invitation System
+
+### Current State (Option A, implemented)
+
+Benvolo uses a pure multi-org model: `organization_members` is the single source of truth for org access. `profiles.organization_id` is a legacy column that is no longer written to. Active org selection is stored in client-side React state (auto-selects when a user has exactly one org; shows "All Organizations" view otherwise).
+
+### The Service Role Bootstrapping Problem
+
+Several operations require writing to `organization_members` on behalf of a user who has **no existing memberships** — creating a chicken-and-egg RLS deadlock:
+
+- **Onboarding:** brand-new user creates their first org
+- **Invitation acceptance:** invited user joins an existing org for the first time
+
+The anon Supabase client respects RLS. The org-scoped INSERT policy requires the caller to already be an org admin — which new users are not.
+
+**Current fix:** `POST /api/onboarding` runs all four operations (create org → update profile → insert `organization_members` → create project) server-side using the service role key, gated by `requireAuth`. This is safe because:
+- Only authenticated users can call it
+- The endpoint always operates on `req.user!.id` (from the validated JWT) — you cannot onboard on behalf of another user
+- The service role key never leaves the server
+
+**This is not a security concern in the current design**, but it means any new "bootstrapping" flow (invitations, org transfer, etc.) must also go through a server endpoint.
+
+### Long-Term Path: PostgreSQL `SECURITY DEFINER` Functions
+
+The cleaner architectural alternative is to move privilege escalation into the database itself via Postgres functions with `SECURITY DEFINER`. The function runs with the **function owner's** (usually `postgres`) permissions, not the calling user's, so it can bypass RLS for specific, auditable operations:
+
+```sql
+CREATE FUNCTION complete_onboarding(
+  p_org_name TEXT, p_mission TEXT, p_org_type TEXT,
+  p_full_name TEXT, p_job_title TEXT, p_org_size TEXT,
+  p_project_name TEXT, p_project_desc TEXT
+) RETURNS UUID LANGUAGE plpgsql SECURITY DEFINER AS $$
+DECLARE v_org_id UUID := gen_random_uuid();
+BEGIN
+  INSERT INTO organizations (id, name, mission_statement, org_type) VALUES (v_org_id, p_org_name, p_mission, p_org_type);
+  UPDATE profiles SET full_name = p_full_name, job_title = p_job_title WHERE id = auth.uid();
+  INSERT INTO organization_members (organization_id, user_id, role) VALUES (v_org_id, auth.uid(), 'admin');
+  INSERT INTO projects (organization_id, name, description, status) VALUES (v_org_id, p_project_name, p_project_desc, 'active');
+  RETURN v_org_id;
+END;
+$$;
+```
+
+Client would call `supabase.rpc('complete_onboarding', { p_org_name: ..., ... })` — no service role key needed on the server at all for this operation.
+
+**Benefits:** Function logic is versioned in migrations (not scattered in Express routes), privilege escalation is narrow and auditable, the anon client can call it directly.
+
+**When to adopt:** When implementing the invitation system (Phase 3), migrate both onboarding and invitation acceptance to SECURITY DEFINER functions in the same sprint. Until then, the server-side endpoint pattern works correctly.
+
+### Email Invitation System (Future — Phase 3)
+
+When implementing team invitations, the flow should be:
+
+```
+1. Org admin → POST /api/invitations
+   → Insert into invitations(id, org_id, invited_email, token, expires_at)
+   → Send email with magic link: /accept-invite?token=<uuid>
+
+2. Invited user clicks link → signs up or logs in
+   → POST /api/invitations/:token/accept (requireAuth)
+   → Validate token (not expired, email matches auth user)
+   → INSERT into organization_members via service role (or SECURITY DEFINER fn)
+   → Mark invitation as accepted
+
+3. App detects new org membership on next fetchData → routes to dashboard
+```
+
+**Key decision at that time:** Use the server-side service role pattern (consistent with current onboarding) OR migrate to SECURITY DEFINER function (cleaner long-term). Either works; SECURITY DEFINER is preferred if the project has grown to the point where adding more server endpoints feels heavyweight.
+
