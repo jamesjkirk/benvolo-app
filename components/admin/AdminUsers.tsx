@@ -41,7 +41,81 @@ const UserDetail: React.FC<UserDetailProps> = ({ user, currentUserId, onClose, o
   const [confirmPromote, setConfirmPromote] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  // Local copy of org memberships so we can update it optimistically without
+  // closing and re-opening the slide-over.
+  const [localOrgs, setLocalOrgs] = useState(user._orgs ?? []);
+
+  // Add-to-org form state
+  const [allOrgs, setAllOrgs] = useState<{ id: string; name: string }[]>([]);
+  const [orgsLoading, setOrgsLoading] = useState(false);
+  const [selectedOrgId, setSelectedOrgId] = useState('');
+  const [addOrgRole, setAddOrgRole] = useState<'admin' | 'editor' | 'viewer'>('viewer');
+  const [addingToOrg, setAddingToOrg] = useState(false);
+
   const isSelf = user.id === currentUserId;
+
+  // Fetch all platform orgs for the dropdown (platform_admin can read via RLS)
+  useEffect(() => {
+    const loadOrgs = async () => {
+      setOrgsLoading(true);
+      const { data } = await supabase
+        .from('organizations')
+        .select('id, name')
+        .is('deleted_at', null)
+        .order('name');
+      setAllOrgs(data ?? []);
+      setOrgsLoading(false);
+    };
+    loadOrgs();
+  }, []);
+
+  const handleAddToOrg = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrgId) return;
+    setAddingToOrg(true);
+    try {
+      const resp = await fetch(`/api/admin/users/${user.id}/orgs`, {
+        method: 'POST',
+        headers: await getAuthHeaders(),
+        body: JSON.stringify({ organization_id: selectedOrgId, role: addOrgRole }),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to add to organization.');
+      }
+      const orgName = allOrgs.find(o => o.id === selectedOrgId)?.name ?? 'organization';
+      toast.success(`Added to ${orgName} as ${addOrgRole}.`);
+      // Optimistic update — add to local list without closing the panel
+      setLocalOrgs(prev => [
+        ...prev,
+        { organization_id: selectedOrgId, role: addOrgRole, organizations: { name: orgName } },
+      ]);
+      setSelectedOrgId('');
+      onUpdated();
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to add to organization.');
+    } finally {
+      setAddingToOrg(false);
+    }
+  };
+
+  const handleRemoveFromOrg = async (orgId: string, orgName: string) => {
+    try {
+      const resp = await fetch(`/api/admin/users/${user.id}/orgs/${orgId}`, {
+        method: 'DELETE',
+        headers: await getAuthHeaders(),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to remove from organization.');
+      }
+      toast.success(`Removed from ${orgName}.`);
+      setLocalOrgs(prev => prev.filter(m => m.organization_id !== orgId));
+      onUpdated();
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to remove from organization.');
+    }
+  };
 
   const handleRoleChange = async (newRole: 'user' | 'platform_admin') => {
     setSaving(true);
@@ -171,17 +245,71 @@ const UserDetail: React.FC<UserDetailProps> = ({ user, currentUserId, onClose, o
           {/* ── Org Memberships ── */}
           <section className="space-y-3">
             <h3 className="text-sm font-semibold text-slate-700 uppercase tracking-wider">Organization Memberships</h3>
-            {!user._orgs || user._orgs.length === 0 ? (
+            {localOrgs.length === 0 ? (
               <p className="text-sm text-slate-400">Not a member of any organization.</p>
             ) : (
               <div className="space-y-2">
-                {user._orgs.map(m => (
+                {localOrgs.map(m => (
                   <div key={m.organization_id} className="flex items-center justify-between px-3 py-2 bg-slate-50 border border-slate-200 rounded-md">
-                    <p className="text-sm text-slate-800">{m.organizations?.name ?? m.organization_id}</p>
-                    <Badge label={m.role} variant={roleVariant(m.role)} />
+                    <div>
+                      <p className="text-sm text-slate-800">{m.organizations?.name ?? m.organization_id}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge label={m.role} variant={roleVariant(m.role)} />
+                      <button
+                        onClick={() => handleRemoveFromOrg(m.organization_id, m.organizations?.name ?? 'org')}
+                        className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                        title="Remove from org"
+                      >
+                        <XIcon className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
+            )}
+          </section>
+
+          {/* ── Add to Organization ── */}
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold text-slate-700 uppercase tracking-wider">Add to Organization</h3>
+            {orgsLoading ? (
+              <p className="text-sm text-slate-400">Loading organizations…</p>
+            ) : (
+              <form onSubmit={handleAddToOrg} className="space-y-2">
+                <select
+                  value={selectedOrgId}
+                  onChange={e => setSelectedOrgId(e.target.value)}
+                  required
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-primary bg-white"
+                >
+                  <option value="">Select an organization…</option>
+                  {allOrgs
+                    .filter(o => !localOrgs.find(m => m.organization_id === o.id))
+                    .map(o => (
+                      <option key={o.id} value={o.id}>{o.name}</option>
+                    ))
+                  }
+                </select>
+                <div className="flex gap-2">
+                  <select
+                    value={addOrgRole}
+                    onChange={e => setAddOrgRole(e.target.value as typeof addOrgRole)}
+                    className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-primary bg-white"
+                  >
+                    <option value="admin">Admin</option>
+                    <option value="editor">Editor</option>
+                    <option value="viewer">Viewer</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={addingToOrg || !selectedOrgId}
+                    className="px-4 py-2 text-sm font-medium text-white bg-primary rounded-md hover:bg-primary-hover transition-colors disabled:opacity-60 whitespace-nowrap"
+                  >
+                    {addingToOrg ? 'Adding…' : 'Add to Org'}
+                  </button>
+                </div>
+              </form>
             )}
           </section>
 
@@ -367,7 +495,11 @@ const AdminUsers: React.FC<AdminUsersProps> = ({ currentUserId }) => {
           user={selectedUser}
           currentUserId={currentUserId}
           onClose={() => setSelectedUser(null)}
-          onUpdated={() => { fetchUsers(); setSelectedUser(null); }}
+          onUpdated={() => {
+            // Refresh the list in the background; keep the panel open so the
+            // admin can see the updated state (e.g. new org membership, role change).
+            fetchUsers();
+          }}
         />
       )}
     </div>

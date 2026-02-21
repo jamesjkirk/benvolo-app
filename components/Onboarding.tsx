@@ -61,11 +61,12 @@ const Onboarding: React.FC<OnboardingProps> = ({ userId, onComplete }) => {
 
       if (orgError) throw orgError;
 
-      // 2. Link User to Organization (Profile) + save name/title/size
+      // 2. Save user profile details (name, title, size).
+      //    organization_id is intentionally NOT set here — the multi-org model
+      //    uses organization_members as the sole source of org access.
       const { error: profileError } = await supabase
         .from('profiles')
         .update({
-          organization_id: orgId,
           full_name: fullName.trim(),
           job_title: jobTitle.trim() || null,
           org_size: orgSize || null,
@@ -74,16 +75,17 @@ const Onboarding: React.FC<OnboardingProps> = ({ userId, onComplete }) => {
 
       if (profileError) throw profileError;
 
-      // 3. Add to Organization Members (Junction Table) - Future proofing
+      // 3. Grant org access via organization_members (blocking — the user
+      //    cannot access the app without this row).
       const { error: memberError } = await supabase
         .from('organization_members')
         .insert([{
-            organization_id: orgId,
-            user_id: userId,
-            role: 'admin'
+          organization_id: orgId,
+          user_id: userId,
+          role: 'admin',
         }]);
-        
-      if (memberError) console.warn("Member junction warning:", memberError); // Non-blocking
+
+      if (memberError) throw memberError;
 
       // 4. Create First Project
       const { error: projectError } = await supabase

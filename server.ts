@@ -365,6 +365,48 @@ async function startServer() {
     res.json({ success: true });
   });
 
+  // POST /api/admin/users/:id/orgs — add user to an organization
+  // Used by the AdminUsers panel to rescue orphaned users or add staff to orgs.
+  app.post('/api/admin/users/:id/orgs', requireAuth, requirePlatformAdmin, async (req: AuthRequest, res: Response) => {
+    if (!supabaseAdmin) return res.status(503).json({ error: 'Database admin client not configured.' });
+    const { id } = req.params;
+    const { organization_id, role } = req.body;
+    if (!organization_id) return res.status(400).json({ error: 'organization_id is required.' });
+    if (!['admin', 'editor', 'viewer'].includes(role)) {
+      return res.status(400).json({ error: 'Invalid role. Must be admin, editor, or viewer.' });
+    }
+    // Check for existing active membership to avoid duplicates
+    const { data: existing } = await supabaseAdmin
+      .from('organization_members')
+      .select('id')
+      .eq('user_id', id)
+      .eq('organization_id', organization_id)
+      .is('deleted_at', null)
+      .maybeSingle();
+    if (existing) return res.status(409).json({ error: 'User is already a member of this organization.' });
+    const { error } = await supabaseAdmin.from('organization_members').insert({
+      user_id: id,
+      organization_id,
+      role,
+    });
+    if (error) { console.error('Admin add to org error:', error); return res.status(500).json({ error: error.message }); }
+    res.json({ success: true });
+  });
+
+  // DELETE /api/admin/users/:id/orgs/:orgId — remove user from an organization
+  app.delete('/api/admin/users/:id/orgs/:orgId', requireAuth, requirePlatformAdmin, async (req: AuthRequest, res: Response) => {
+    if (!supabaseAdmin) return res.status(503).json({ error: 'Database admin client not configured.' });
+    const { id, orgId } = req.params;
+    const { error } = await supabaseAdmin
+      .from('organization_members')
+      .update({ deleted_at: new Date().toISOString() })
+      .eq('user_id', id)
+      .eq('organization_id', orgId)
+      .is('deleted_at', null);
+    if (error) { console.error('Admin remove from org error:', error); return res.status(500).json({ error: error.message }); }
+    res.json({ success: true });
+  });
+
   // ─── POST /api/match-grants ─────────────────────────────────────────────────
   app.post('/api/match-grants', requireAuth, matchRateLimit, async (req: AuthRequest, res: Response) => {
     if (!genAI) {

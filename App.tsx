@@ -41,6 +41,10 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [loadingSession, setLoadingSession] = useState(true);
   const [loadingData, setLoadingData] = useState(false);
+
+  // Ref so fetchData can read the current activeOrgId without it becoming a
+  // dependency (which would cause fetchData to re-run on every org switch).
+  const activeOrgIdRef = React.useRef<string | null>(null);
   const [organizationProfile, setOrganizationProfile] = useState<OrganizationProfile | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [savedGrantIds, setSavedGrantIds] = useState<string[]>([]);
@@ -51,6 +55,8 @@ export default function App() {
   // Multi-org state
   const [userOrgs, setUserOrgs] = useState<OrgMembership[]>([]);
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
+  // Keep ref in sync so fetchData can read the current value without a dep
+  React.useEffect(() => { activeOrgIdRef.current = activeOrgId; }, [activeOrgId]);
   // Saved grant counts keyed by organization_id — used by OrgCard
   const [savedCountByOrg, setSavedCountByOrg] = useState<Record<string, number>>({});
   // Rich per-org stats for OrgCard display
@@ -155,7 +161,9 @@ export default function App() {
     setOrgStatsMap(stats);
   }, []);
 
-  // Data fetching logic
+  // Data fetching logic — Option A multi-org model.
+  // Active org is derived entirely from organization_members, never from
+  // profiles.organization_id (which is legacy and no longer written to).
   const fetchData = useCallback(async () => {
     if (!session) return;
     setLoadingData(true);
@@ -166,7 +174,10 @@ export default function App() {
         { data: memberships, error: membershipsError },
       ] = await Promise.all([
         supabase.from('profiles').select('*').eq('id', session.user.id).single(),
-        supabase.from('organization_members').select('organization_id, role, organizations(id, name)').eq('user_id', session.user.id),
+        supabase.from('organization_members')
+          .select('organization_id, role, organizations(id, name)')
+          .eq('user_id', session.user.id)
+          .is('deleted_at', null),
       ]);
 
       if (userProfileError) throw userProfileError;
@@ -175,15 +186,37 @@ export default function App() {
       const orgs = (memberships ?? []) as unknown as OrgMembership[];
       setUserOrgs(orgs);
 
-      // 3 + 4 in parallel: org profile and member role both depend on orgId (from step 1)
-      const orgId = userProfileData?.organization_id;
+      // 3. Resolve which org to show as active.
+      //    Priority: existing activeOrgId (if still a valid membership)
+      //              → auto-select if user has exactly one org (common case)
+      //              → null (multi-org / "All Organizations" view)
+      const currentActiveOrgId = activeOrgIdRef.current;
+      const stillValid = currentActiveOrgId && orgs.some(m => m.organization_id === currentActiveOrgId);
+      const orgId = stillValid
+        ? currentActiveOrgId
+        : orgs.length === 1
+          ? orgs[0].organization_id
+          : null;
+
+      // Persist any auto-selection back to state (won't cause fetchData to re-run
+      // because activeOrgId is not in the dependency array).
+      if (orgId !== currentActiveOrgId) {
+        setActiveOrgId(orgId);
+        activeOrgIdRef.current = orgId;
+      }
+
+      // 4. Load the full org profile + the user's role in that org
       if (orgId) {
         const [
           { data: orgProfileData, error: orgProfileError },
           { data: memberData },
         ] = await Promise.all([
           supabase.from('organizations').select('*').eq('id', orgId).single(),
-          supabase.from('organization_members').select('role').eq('organization_id', orgId).eq('user_id', session.user.id).single(),
+          supabase.from('organization_members')
+            .select('role')
+            .eq('organization_id', orgId)
+            .eq('user_id', session.user.id)
+            .single(),
         ]);
 
         if (orgProfileError) throw orgProfileError;
@@ -194,10 +227,10 @@ export default function App() {
         setOrgMemberRole(null);
       }
 
-      // 5. Saved grants + org stats — cross-org on initial load (activeOrgId starts as null)
-      const allOrgIds = (memberships ?? []).map((m: any) => m.organization_id);
+      // 5. Saved grants + org stats
+      const allOrgIds = orgs.map(m => m.organization_id);
       await Promise.all([
-        fetchSavedGrants(allOrgIds),
+        fetchSavedGrants(orgId ? [orgId] : allOrgIds),
         fetchOrgStats(allOrgIds),
       ]);
 
@@ -437,7 +470,12 @@ export default function App() {
      );
   }
 
-  if (session && !organizationProfile) {
+  // No org memberships after data load = brand new user who hasn't onboarded yet.
+  // NOTE: we check userOrgs.length (from organization_members), NOT organizationProfile,
+  // because organizationProfile is null for any user who hasn't selected an active org
+  // (e.g. multi-org users on the "All Organizations" view) — checking !organizationProfile
+  // would incorrectly send them to onboarding.
+  if (!userOrgs.length) {
     return (
         <>
             <Toaster richColors position="top-right" duration={5000} />
