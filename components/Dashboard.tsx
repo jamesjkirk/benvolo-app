@@ -45,7 +45,13 @@ const Dashboard: React.FC = () => {
 
         for (const grant of mockGrants) {
           const hit = cachedMap.get(grant.id);
-          if (hit && hit.match_score !== null) {
+          // Treat error-fallback entries (score=0, "AI analysis unavailable.") as cache misses
+          // so they get retried on the next load rather than being served forever.
+          const isValidHit =
+            hit &&
+            hit.match_score !== null &&
+            hit.match_reasoning !== 'AI analysis unavailable.';
+          if (isValidHit) {
             cachedGrants.push({ ...grant, match_score: hit.match_score, match_reasoning: hit.match_reasoning });
           } else {
             uncachedGrants.push(grant);
@@ -56,11 +62,16 @@ const Dashboard: React.FC = () => {
         if (uncachedGrants.length > 0) {
           freshGrants = await geminiService.findMatchingGrants(profile, uncachedGrants);
 
-          if (freshGrants.length > 0) {
+          // Only cache grants that received a real AI score — skip error fallbacks
+          // so they are retried on the next load instead of being cached as permanent zeros.
+          const grantsToCache = freshGrants.filter(
+            g => g.match_reasoning !== 'AI analysis unavailable.'
+          );
+          if (grantsToCache.length > 0) {
             await supabase
               .from('pipeline_entries')
               .upsert(
-                freshGrants.map(g => ({
+                grantsToCache.map(g => ({
                   organization_id: profile.id,
                   grant_id: g.id,
                   match_score: g.match_score,
