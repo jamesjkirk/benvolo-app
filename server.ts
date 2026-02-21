@@ -292,6 +292,11 @@ async function startServer() {
     message: { error: 'Too many requests. Please wait a moment and try again.' },
   });
 
+  // ─── Health check (used by Railway / Render) ────────────────────────────────
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok', ts: new Date().toISOString() });
+  });
+
   // ─── Admin: Users ───────────────────────────────────────────────────────────
   // All admin routes use supabaseAdmin (service role) which bypasses RLS entirely.
   // Auth is enforced at the Express layer via requireAuth + requirePlatformAdmin.
