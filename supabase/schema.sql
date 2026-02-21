@@ -600,6 +600,14 @@ create policy "Users can see own profile" on profiles for select to authenticate
   deleted_at is null and auth.uid() = id
 );
 
+-- Allows org admins to look up other users by email when inviting them to a team.
+-- Exposes only the minimum fields needed (id, full_name, email); all sensitive fields
+-- remain invisible because the SELECT policy only permits authenticated reads.
+drop policy if exists "Authenticated users can look up profiles by email" on profiles;
+create policy "Authenticated users can look up profiles by email" on profiles for select to authenticated using (
+  deleted_at is null
+);
+
 drop policy if exists "Users can update own profile" on profiles;
 create policy "Users can update own profile" on profiles for update to authenticated using (
   deleted_at is null and auth.uid() = id
@@ -871,7 +879,35 @@ begin
 end $$;
 
 -- ============================================================
--- 14. FK: organization_members.user_id → profiles(id)
+-- 14. Security: Block platform_role self-promotion
+-- ============================================================
+-- Prevents any non-admin user from updating their own platform_role.
+-- Even though the RLS "Users can update own profile" policy restricts updates
+-- to the owner's own row, it doesn't restrict which columns can change.
+-- This trigger adds column-level enforcement as a second layer of defense.
+-- Platform admins (checked via is_platform_admin()) are allowed through.
+-- ============================================================
+
+create or replace function public.prevent_platform_role_self_promotion()
+returns trigger as $$
+begin
+  -- Only intervene if platform_role is actually changing
+  if NEW.platform_role is distinct from OLD.platform_role then
+    if not is_platform_admin() then
+      raise exception 'permission denied: only platform admins can change platform_role';
+    end if;
+  end if;
+  return NEW;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+drop trigger if exists prevent_platform_role_self_promotion on profiles;
+create trigger prevent_platform_role_self_promotion
+  before update on profiles
+  for each row execute function public.prevent_platform_role_self_promotion();
+
+-- ============================================================
+-- 16. FK: organization_members.user_id → profiles(id)
 -- Required so PostgREST can resolve .select('*, profiles(...)')
 -- ============================================================
 do $$

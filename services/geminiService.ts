@@ -1,4 +1,5 @@
 import type { OrganizationProfile, Grant, GrantMatch } from '../types';
+import { supabase } from '../lib/supabase';
 
 export interface DraftingConfig {
   use_federal_compliance: boolean;
@@ -18,13 +19,21 @@ const fileToBase64 = (file: File): Promise<{ data: string; mime_type: string }> 
   });
 };
 
+const getAuthHeaders = async (): Promise<Record<string, string>> => {
+  const { data: { session } } = await supabase.auth.getSession();
+  return {
+    'Content-Type': 'application/json',
+    ...(session?.access_token ? { 'Authorization': `Bearer ${session.access_token}` } : {}),
+  };
+};
+
 const findMatchingGrants = async (
   profile: OrganizationProfile,
   grants: Grant[]
 ): Promise<GrantMatch[]> => {
   const response = await fetch('/api/match-grants', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getAuthHeaders(),
     body: JSON.stringify({ profile, grants }),
   });
 
@@ -41,21 +50,19 @@ const generateApplicationText = async (
   grant: Grant,
   question: string,
   config: DraftingConfig,
-  files: File[] = [],
-  urls: string[] = []
+  files: File[] = []
 ): Promise<string> => {
   const filePayloads = await Promise.all(files.map(fileToBase64));
 
   const response = await fetch('/api/generate-draft', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: await getAuthHeaders(),
     body: JSON.stringify({
       profile,
       grant,
       question,
       config,
       files: filePayloads,
-      urls,
     }),
   });
 

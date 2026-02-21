@@ -49,7 +49,7 @@ const GrantDraftingModal: React.FC<GrantDraftingModalProps> = ({ isOpen, onClose
   const handleGenerate = async () => {
     setIsGenerating(true);
     try {
-      const text = await geminiService.generateApplicationText(profile, grant, question, config, files, urls);
+      const text = await geminiService.generateApplicationText(profile, grant, question, config, files);
       setGeneratedText(text);
     } catch (error) {
       console.error(error);

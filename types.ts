@@ -20,6 +20,9 @@ export interface OrganizationProfile {
   annual_income?: number;
   emphasize_keywords?: string;
 
+  // AI
+  custom_ai_instructions?: string;
+
   // Compliance & Guardrails
   enable_federal_compliance?: boolean;
   custom_avoid_keywords?: string[];

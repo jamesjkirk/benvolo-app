@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
+import rateLimit from 'express-rate-limit';
 import { FEDERAL_COMPLIANCE_LIST_2025 } from './data/complianceList.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -29,6 +30,48 @@ const supabaseAdmin = (process.env.VITE_SUPABASE_URL && process.env.SUPABASE_SER
 if (!supabaseAdmin) {
   console.warn('WARNING: VITE_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not set. AI config will use built-in defaults.');
 }
+
+// --- Auth Middleware ---
+// Validates the Supabase JWT sent by the client in the Authorization header.
+// Attaches req.user on success; returns 401 otherwise.
+async function requireAuth(req, res, next) {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  if (!token) {
+    return res.status(401).json({ error: 'Unauthorized: missing token.' });
+  }
+  if (!supabaseAdmin) {
+    // No Supabase client configured — skip auth in local dev if needed,
+    // but warn loudly so it isn't silently skipped in production.
+    console.warn('Auth skipped: supabaseAdmin not configured.');
+    return next();
+  }
+  const { data: { user }, error } = await supabaseAdmin.auth.getUser(token);
+  if (error || !user) {
+    return res.status(401).json({ error: 'Unauthorized: invalid or expired token.' });
+  }
+  req.user = user;
+  next();
+}
+
+// --- Rate Limiting ---
+// Caps AI endpoint calls per IP: 30 req/min for matching, 20 req/min for drafts.
+// Prevents runaway Gemini API spend from abuse or bugs.
+const matchRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please wait a moment and try again.' },
+});
+
+const draftRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please wait a moment and try again.' },
+});
 
 // --- AI Config Cache (5-minute TTL) ---
 // Hardcoded defaults — mirrors DEFAULT_PROMPTS in AdminAIConfig.tsx
@@ -120,7 +163,7 @@ ${lines.join('\n')}
 // --- API ROUTES ---
 
 // POST /api/match-grants
-app.post('/api/match-grants', async (req, res) => {
+app.post('/api/match-grants', requireAuth, matchRateLimit, async (req, res) => {
   if (!ai) {
     return res.status(503).json({ error: 'AI service not configured. Set GEMINI_API_KEY.' });
   }
@@ -197,12 +240,12 @@ Return JSON with match_score (0–100) and a one-sentence match_reasoning.`;
 });
 
 // POST /api/generate-draft
-app.post('/api/generate-draft', async (req, res) => {
+app.post('/api/generate-draft', requireAuth, draftRateLimit, async (req, res) => {
   if (!ai) {
     return res.status(503).json({ error: 'AI service not configured. Set GEMINI_API_KEY.' });
   }
 
-  const { profile, grant, question, config, files, urls } = req.body;
+  const { profile, grant, question, config, files } = req.body;
 
   if (!profile || !grant || !question) {
     return res.status(400).json({ error: 'Invalid request. Requires profile, grant, and question.' });
