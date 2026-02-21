@@ -744,6 +744,9 @@ Items from the full codebase security + architecture review. Ordered by priority
 - [x] **Parallelize `fetchData` queries** — steps 1+2 (profile + memberships) now run in parallel; steps 3+4 (org profile + member role) run in parallel after step 1.
 - [x] **Missing DB indexes** — added `pipeline_entries(organization_id, status)`, `organization_members(user_id)`, `projects(organization_id, status)`.
 - [x] **Compliance settings RLS** — replaced `for all` policy with separate INSERT/UPDATE/DELETE policies restricted to `admin` and `editor` roles.
+- [x] **server.js → server.ts** — unified TypeScript server replacing the old dual-process setup (Vite dev server + Express on separate ports). Single `tsx server.ts` process: Vite embedded as Express middleware in dev, serves `dist/` in production. All features ported: helmet, rate limiting, supabaseAdmin, requirePlatformAdmin, getAIConfig() with 5-min cache, buildCompliancePromptSection(), all admin endpoints.
+- [x] **GrantCard component extraction** — shared `<GrantCard>` replacing duplicated card markup in Dashboard, Search, and SavedGrants. Variants driven by props: `matchScore`, `matchReasoning`, `onDraft`, `onToggleSave`, `showCategory`. Dashboard's inline `ScoreBadge` also removed.
+- [x] **Background grant matching + Supabase Realtime** — see Section 11 below for full architecture description.
 
 ### 🧹 Code Quality
 - [ ] Duplicated utilities: `getOrgColor`/`getOrgInitials` in OrgCard.tsx and OrgSwitcher.tsx → extract to `lib/orgUtils.ts`.
@@ -763,18 +766,14 @@ Items from the full codebase security + architecture review. Ordered by priority
 
 ### 🐛 Known Bugs (to diagnose & fix)
 
-- [ ] **Grant matching always returns 0% / "AI analysis unavailable."** — The Dashboard
-  and Search pages show every grant with `match_score: 0` and the string "AI analysis
-  unavailable." This exact string is the fallback returned inside the per-grant `catch`
-  block in `server.js` (line ~359), meaning `ai.models.generateContent()` is throwing
-  for every grant. The outer route guard (`if (!ai)`) would return 503 before this
-  point, so `GEMINI_API_KEY` is likely set but the call itself is failing. Root cause
-  unknown — most likely candidates: (a) invalid/wrong-region API key, (b) model name
-  `gemini-2.0-flash` not available on this key, (c) rate limit hit because all grants
-  are matched in parallel via `Promise.all`, (d) the org profile fields being sent are
-  empty (no mission statement / activities), so Gemini rejects as invalid input.
-  **To diagnose:** check Express server terminal for `Error matching grant <id>:`
-  log lines — the error message will identify the cause.
+- [x] **Grant matching always returns 0% / "AI analysis unavailable."** — Root causes identified and fixed:
+  1. `Promise.all` over all grants simultaneously hit Gemini rate limits → all caught → all returned 0.
+     Fixed: sequential `for...of` loop with 150ms delay between requests.
+  2. The 0 scores were written to `pipeline_entries` and then served back from cache permanently
+     (cache check only excluded `null`, not `0`).
+     Fixed: cache read skips entries with `match_reasoning = 'AI analysis unavailable.'`;
+     cache write skips error fallbacks so they're retried next run.
+  3. Background job approach (see Section 11) eliminates the page-blocking sequential loop entirely.
 
 ### ⚡ Performance
 - [ ] `savedGrantIds.includes()` is O(n) per card — convert to a `Set`.
@@ -782,3 +781,105 @@ Items from the full codebase security + architecture review. Ordered by priority
 - [ ] `handleToggleSaveGrant` and other App.tsx handlers not wrapped in `useCallback`.
 - [ ] Large list virtualization — Search page renders all grants as DOM nodes.
 - [ ] Password change form in UserProfile is simulated (`alert()`) — implement via `supabase.auth.updateUser` or remove.
+
+---
+
+## 11. Grant Matching Architecture & Scaling Plan
+
+### Current Implementation (Phase 1 — Fire-and-Forget + Supabase Realtime)
+
+**How it works:**
+
+```
+Dashboard loads
+  └── Fetch valid cached scores from pipeline_entries (fast Supabase read)
+      └── Display top 5 immediately (instant for returning users)
+          └── If un-scored grants exist:
+              ├── Subscribe to Supabase Realtime on pipeline_entries (org-filtered)
+              └── POST /api/match-grants/start  ← returns immediately (non-blocking)
+                    └── processGrantsInBackground() runs in background
+                          └── Score each grant sequentially (150ms delay)
+                                └── Write result to pipeline_entries via supabaseAdmin
+                                      └── Supabase Realtime pushes to frontend
+                                            └── Dashboard top-5 re-sorts live
+```
+
+**Key design decisions:**
+
+- `activeMatchingJobs` (`Set<string>`) prevents duplicate parallel jobs for the same org — safe across multiple browser tabs, but **not safe across multiple server instances** (see scaling notes below).
+- Error fallbacks (`match_score=0`, `match_reasoning='AI analysis unavailable.'`) are **never written to `pipeline_entries`** — failed grants are automatically retried on the next job run.
+- Cache invalidation is triggered by `profile.updated_at` (the `useEffect` dependency). Saving the org profile re-runs the whole effect, which detects un-scored grants and starts a new background job.
+- The old `POST /api/match-grants` endpoint (blocking, returns all results) is kept for backward compatibility but is no longer used by the Dashboard.
+
+**When scoring runs:**
+1. First time a profile is fully filled in (Dashboard load with un-scored grants)
+2. After an org profile is saved (`updated_at` changes → cache miss → re-run)
+3. After new grants are ingested (new grant IDs have no `pipeline_entries` row → cache miss → re-run)
+4. Never on page load if all grants are already scored (pure Supabase read, no AI)
+
+---
+
+### Scaling Path
+
+#### Stage 1 (Current) — In-process fire-and-forget
+- Works for: single-server deployment, < ~1,000 grants, < ~100 concurrent scoring orgs
+- Limitation: `activeMatchingJobs` is in-memory → doesn't survive server restart, can't scale horizontally
+- The 150ms inter-request delay keeps Gemini API usage well within Tier 1 paid limits (~400 RPM vs 1,000 RPM limit on Flash)
+
+#### Stage 2 — DB-backed job queue (when needed)
+Add a `matching_jobs` table to track job state durably:
+
+```sql
+create table matching_jobs (
+  id          uuid primary key default gen_random_uuid(),
+  org_id      uuid references organizations(id) not null,
+  status      text not null check (status in ('queued', 'running', 'completed', 'failed')),
+  total       integer not null default 0,
+  scored      integer not null default 0,
+  started_at  timestamptz,
+  completed_at timestamptz,
+  created_at  timestamptz default now()
+);
+```
+
+- `POST /api/match-grants/start` creates a `matching_jobs` row (status: 'queued') instead of using an in-memory Set
+- Background worker polls for queued jobs and processes them
+- Survives server restarts — jobs resume on next startup
+- Multiple server instances can use `SELECT ... FOR UPDATE SKIP LOCKED` to claim jobs safely (no duplicates)
+- Frontend subscribes to Realtime on `matching_jobs` for progress, plus `pipeline_entries` for individual scores
+
+#### Stage 3 — Dedicated job queue service (production at scale)
+For thousands of orgs and tens of thousands of grants, replace the in-process worker with a dedicated queue service:
+
+| Option | Best For | Notes |
+|--------|----------|-------|
+| **BullMQ + Redis** | Node.js, self-hosted | Standard choice; supports priorities, retries, rate limiting, cron |
+| **Supabase pg_cron** | Already on Supabase | Schedule nightly re-scoring directly in Postgres; simpler stack |
+| **Trigger.dev** | Hosted job queue | Native TypeScript, Supabase integration, no infra to manage |
+| **Inngest** | Hosted, event-driven | Good for fan-out patterns (one new grant → score for all orgs) |
+
+**Recommended future path:** `pg_cron` for scheduled nightly re-scoring + BullMQ for on-demand scoring triggered by profile saves. Both run against the same `pipeline_entries` table; the Realtime subscription in the frontend works unchanged.
+
+#### Concurrency & Rate Limit Strategy at Scale
+
+The key tension: scoring 10,000 grants × 500 orgs = 5M AI calls. Even at Tier 1 rates, this needs careful batching.
+
+**Approach:**
+1. **Pre-filter with embeddings** before AI scoring. Once `grants.embedding` and `organizations.embedding` (pgvector) are populated, a single `<=>` cosine similarity query can rank all grants for an org in milliseconds. Send only the top 50 candidates to Gemini for detailed scoring. This cuts AI calls by 95%+.
+2. **Stagger org scoring** — process one org's grants, delay, process next org. Prevents thundering herd on new grant ingestion.
+3. **Cache aggressively** — `pipeline_entries` is the cache. A score only expires when `profile.updated_at` changes or a `force_refresh` flag is set.
+4. **Delta scoring** — on new grant ingestion, only score the *new* grants against all orgs (not re-score everything). The `external_id`-based deduplication already identifies which grants are truly new.
+
+#### The Embedding Fast-Path (Phase B2 dependency)
+
+Once grants are ingested at scale (Phase B1/B2), the matching flow should shift to:
+
+```
+1. Generate org embedding from mission + keywords (once per profile save)
+2. pgvector cosine search: SELECT grants ORDER BY embedding <=> org_embedding LIMIT 50
+3. Send top 50 to Gemini for detailed scoring (2-3 min background job, not 20+)
+4. Cache in pipeline_entries as today
+```
+
+This is the architecture that makes Benvolo work at "thousands of grants" scale. The `grants.embedding` and `organizations.embedding` columns are already in the schema — they just need to be populated. Building the embedding pipeline is a **Sprint 7 / Phase B2 dependency**.
+
