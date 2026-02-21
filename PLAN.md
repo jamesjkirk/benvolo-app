@@ -731,19 +731,19 @@ Items from the full codebase security + architecture review. Ordered by priority
 - [x] `custom_ai_instructions` added to `OrganizationProfile` type (eliminates `as any` casts)
 - [x] Dead `urls` param removed from `geminiService.ts` and `server.js`
 
-### 🔧 Stability (current)
-- [ ] **Render-time state mutation** — `renderContent()` calls `setCurrentView` during render (App.tsx). Fix: derive `effectiveView` without mutating; add guard `useEffect`.
-- [ ] **Dashboard AI re-fetch on object identity** — `useEffect([profile])` fires on every new object ref. Fix: `[profile?.id, profile?.updated_at]`.
-- [ ] **Helmet security headers** — no HTTP security headers on the Express server. Install `helmet`.
-- [ ] **File upload validation** — `/api/generate-draft` accepts any MIME type, any file count. Add PDF-only MIME check and max file count.
-- [ ] **Swallowed errors** — `fetchOrgStats` (3 queries) and `fetchSavedGrants` silently ignore Supabase errors. Show toast on failure.
+### 🔧 Stability (done)
+- [x] **Render-time state mutation** — moved `setCurrentView` out of `renderContent()` into guard `useEffect`s; `renderContent()` returns `null` as brief fallback.
+- [x] **Dashboard AI re-fetch on object identity** — changed `useEffect([profile])` to `[profile?.id, profile?.updated_at]`.
+- [x] **Helmet security headers** — installed `helmet`, added `app.use(helmet())` to Express.
+- [x] **File upload validation** — `/api/generate-draft` now rejects non-PDF MIME types and caps at 5 files.
+- [x] **Swallowed errors** — `fetchSavedGrants` shows toast on error; `fetchOrgStats` logs all 3 query errors.
 
-### 🏗️ Architecture (next sprint)
-- [ ] **React Context** — Dashboard takes 11 props, Sidebar takes 9. Extract `AuthContext`, `OrgContext`, `NavigationContext`.
+### 🏗️ Architecture (done)
+- [x] **React Context** — extracted `AppContext` (session, userProfile, navigation, sidebar) and `OrgContext` (org profile, memberships, grant actions). Dashboard: 10 props → 0. Sidebar: 9 → 2. Header: 5 → 1. Search/SavedGrants/Settings/UserProfile/AdminLayout all prop-free.
 - [ ] **URL-based routing** — adopt React Router (see Phase M4 above).
-- [ ] **Parallelize `fetchData` queries** — first 4 queries in `fetchData` are sequential but independent.
-- [ ] **Missing DB indexes** — add `pipeline_entries(organization_id, status)`, `organization_members(user_id)`, `projects(organization_id, status)`.
-- [ ] **Compliance settings RLS** — `organization_compliance_settings` `for all` policy lets viewers modify compliance settings. Restrict to admins/editors.
+- [x] **Parallelize `fetchData` queries** — steps 1+2 (profile + memberships) now run in parallel; steps 3+4 (org profile + member role) run in parallel after step 1.
+- [x] **Missing DB indexes** — added `pipeline_entries(organization_id, status)`, `organization_members(user_id)`, `projects(organization_id, status)`.
+- [x] **Compliance settings RLS** — replaced `for all` policy with separate INSERT/UPDATE/DELETE policies restricted to `admin` and `editor` roles.
 
 ### 🧹 Code Quality
 - [ ] Duplicated utilities: `getOrgColor`/`getOrgInitials` in OrgCard.tsx and OrgSwitcher.tsx → extract to `lib/orgUtils.ts`.

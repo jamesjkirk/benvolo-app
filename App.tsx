@@ -6,6 +6,10 @@ import { Toaster, toast } from 'sonner';
 // Import types
 import type { OrganizationProfile, UserProfile, OrgMembership, OrgStats, View } from './types';
 
+// Contexts
+import { AppContext } from './context/AppContext';
+import { OrgContext } from './context/OrgContext';
+
 // Import components
 import { Auth } from './components/Auth';
 import Onboarding from './components/Onboarding';
@@ -169,46 +173,34 @@ export default function App() {
     if (!session) return;
     setLoadingData(true);
     try {
-      // 1. User profile
-      const { data: userProfileData, error: userProfileError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', session.user.id)
-        .single();
+      // 1 + 2 in parallel: user profile and org memberships are independent
+      const [
+        { data: userProfileData, error: userProfileError },
+        { data: memberships, error: membershipsError },
+      ] = await Promise.all([
+        supabase.from('profiles').select('*').eq('id', session.user.id).single(),
+        supabase.from('organization_members').select('organization_id, role, organizations(id, name)').eq('user_id', session.user.id),
+      ]);
 
       if (userProfileError) throw userProfileError;
-      setUserProfile(userProfileData);
-
-      // 2. All org memberships for this user
-      const { data: memberships, error: membershipsError } = await supabase
-        .from('organization_members')
-        .select('organization_id, role, organizations(id, name)')
-        .eq('user_id', session.user.id);
-
       if (membershipsError) throw membershipsError;
+      setUserProfile(userProfileData);
       const orgs = (memberships ?? []) as unknown as OrgMembership[];
       setUserOrgs(orgs);
 
-      // 3. Primary org profile (from profiles.organization_id — used for Settings, AI matching, etc.)
+      // 3 + 4 in parallel: org profile and member role both depend on orgId (from step 1)
       const orgId = userProfileData?.organization_id;
       if (orgId) {
-        const { data: orgProfileData, error: orgProfileError } = await supabase
-          .from('organizations')
-          .select('*')
-          .eq('id', orgId)
-          .single();
+        const [
+          { data: orgProfileData, error: orgProfileError },
+          { data: memberData },
+        ] = await Promise.all([
+          supabase.from('organizations').select('*').eq('id', orgId).single(),
+          supabase.from('organization_members').select('role').eq('organization_id', orgId).eq('user_id', session.user.id).single(),
+        ]);
 
         if (orgProfileError) throw orgProfileError;
         setOrganizationProfile(orgProfileData);
-
-        // 4. Org membership role for the primary org
-        const { data: memberData } = await supabase
-          .from('organization_members')
-          .select('role')
-          .eq('organization_id', orgId)
-          .eq('user_id', session.user.id)
-          .single();
-
         setOrgMemberRole(memberData?.role ?? null);
       } else {
         setOrganizationProfile(null);
@@ -382,28 +374,15 @@ export default function App() {
     switch (currentView) {
       // Core user views
       case 'dashboard':
-        return (
-          <Dashboard
-            profile={organizationProfile}
-            userProfile={userProfile}
-            userOrgs={userOrgs}
-            activeOrgId={activeOrgId}
-            savedGrantIds={savedGrantIds}
-            savedCountByOrg={savedCountByOrg}
-            orgStatsMap={orgStatsMap}
-            onToggleSave={handleToggleSaveGrant}
-            onSetActiveOrg={handleSetActiveOrg}
-            setCurrentView={setCurrentView}
-          />
-        );
+        return <Dashboard />;
       case 'search':
-        return <Search profile={organizationProfile!} savedGrantIds={savedGrantIds} onToggleSave={handleToggleSaveGrant} />;
+        return <Search />;
       case 'saved-grants':
-        return <SavedGrants savedGrantIds={savedGrantIds} onToggleSave={handleToggleSaveGrant} />;
+        return <SavedGrants />;
       case 'settings':
-        return <Settings initialProfile={organizationProfile!} onSave={handleSaveProfile} />;
+        return <Settings />;
       case 'user-profile':
-        return <UserProfilePage initialProfile={userProfile} onSave={handleSaveUserProfile} />;
+        return <UserProfilePage />;
 
       // Org admin views
       case 'org-projects':
@@ -413,37 +392,24 @@ export default function App() {
 
       // Platform admin views (stubs wrapped in AdminLayout)
       case 'admin-organizations':
-        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminOrganizations /></AdminLayout>;
+        return <AdminLayout><AdminOrganizations /></AdminLayout>;
       case 'admin-users':
-        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminUsers currentUserId={session?.user?.id ?? ''} /></AdminLayout>;
+        return <AdminLayout><AdminUsers currentUserId={session?.user?.id ?? ''} /></AdminLayout>;
       case 'admin-grants':
-        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminGrants /></AdminLayout>;
+        return <AdminLayout><AdminGrants /></AdminLayout>;
       case 'admin-funders':
-        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminFunders /></AdminLayout>;
+        return <AdminLayout><AdminFunders /></AdminLayout>;
       case 'admin-compliance':
-        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminCompliance /></AdminLayout>;
+        return <AdminLayout><AdminCompliance /></AdminLayout>;
       case 'admin-ingestion':
-        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminIngestion /></AdminLayout>;
+        return <AdminLayout><AdminIngestion /></AdminLayout>;
       case 'admin-ai-config':
-        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminAIConfig currentUserId={session?.user?.id ?? ''} /></AdminLayout>;
+        return <AdminLayout><AdminAIConfig currentUserId={session?.user?.id ?? ''} /></AdminLayout>;
       case 'admin-audit-log':
-        return <AdminLayout currentView={currentView} setCurrentView={setCurrentView}><AdminAuditLog /></AdminLayout>;
+        return <AdminLayout><AdminAuditLog /></AdminLayout>;
 
       default:
-        return (
-          <Dashboard
-            profile={organizationProfile}
-            userProfile={userProfile}
-            userOrgs={userOrgs}
-            activeOrgId={activeOrgId}
-            savedGrantIds={savedGrantIds}
-            savedCountByOrg={savedCountByOrg}
-            orgStatsMap={orgStatsMap}
-            onToggleSave={handleToggleSaveGrant}
-            onSetActiveOrg={handleSetActiveOrg}
-            setCurrentView={setCurrentView}
-          />
-        );
+        return <Dashboard />;
     }
   };
 
@@ -501,34 +467,48 @@ export default function App() {
     );
   }
 
+  const appContextValue = {
+    session,
+    userProfile,
+    handleSaveUserProfile,
+    currentView,
+    setCurrentView,
+    isSidebarOpen,
+    setIsSidebarOpen,
+    loadingData,
+    fetchData,
+  };
+
+  const orgContextValue = {
+    organizationProfile,
+    activeOrgId,
+    userOrgs,
+    orgMemberRole,
+    savedGrantIds,
+    savedCountByOrg,
+    orgStatsMap,
+    handleSetActiveOrg,
+    handleToggleSaveGrant: handleToggleSaveGrant,
+    handleSaveProfile,
+  };
+
   return (
-    <>
-      <Toaster richColors position="top-right" duration={5000} />
-      <div className="h-screen flex flex-col bg-background">
-        <Header
-          profile={organizationProfile!}
-          userProfile={userProfile}
-          setCurrentView={setCurrentView}
-          onMenuToggle={() => setIsSidebarOpen(!isSidebarOpen)}
-          platformRole={userProfile.platform_role}
-        />
-        <div className="flex-1 flex overflow-hidden">
-          <Sidebar
-            currentView={currentView}
-            setCurrentView={setCurrentView}
-            isOpen={isSidebarOpen}
-            onClose={() => setIsSidebarOpen(false)}
-            platformRole={userProfile.platform_role}
-            orgMemberRole={orgMemberRole}
-            userOrgs={userOrgs}
-            activeOrgId={activeOrgId}
-            onSetActiveOrg={handleSetActiveOrg}
-          />
-          <main className="flex-1 overflow-y-auto">
-            {renderContent()}
-          </main>
+    <AppContext.Provider value={appContextValue}>
+      <OrgContext.Provider value={orgContextValue}>
+        <Toaster richColors position="top-right" duration={5000} />
+        <div className="h-screen flex flex-col bg-background">
+          <Header onMenuToggle={() => setIsSidebarOpen(!isSidebarOpen)} />
+          <div className="flex-1 flex overflow-hidden">
+            <Sidebar
+              isOpen={isSidebarOpen}
+              onClose={() => setIsSidebarOpen(false)}
+            />
+            <main className="flex-1 overflow-y-auto">
+              {renderContent()}
+            </main>
+          </div>
         </div>
-      </div>
-    </>
+      </OrgContext.Provider>
+    </AppContext.Provider>
   );
 }

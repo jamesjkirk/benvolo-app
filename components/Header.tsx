@@ -1,18 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
-import type { OrganizationProfile, UserProfile } from '../types';
 import type { View } from '../types';
 import { BenvoloLogo, SettingsIcon, ChevronDownIcon, MenuIcon, UserIcon, ShieldIcon } from './icons';
+import { useAppContext } from '../context/AppContext';
 
 interface HeaderProps {
-  profile: OrganizationProfile;
-  userProfile?: UserProfile;
-  setCurrentView: (view: View) => void;
   onMenuToggle: () => void;
-  platformRole?: 'user' | 'platform_admin';
 }
 
-const Header: React.FC<HeaderProps> = ({ profile, userProfile, setCurrentView, onMenuToggle, platformRole }) => {
+const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
+  const { userProfile, setCurrentView } = useAppContext();
+  const platformRole = userProfile?.platform_role;
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 

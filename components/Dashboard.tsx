@@ -1,42 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import type { OrganizationProfile, UserProfile, OrgMembership, OrgStats, GrantMatch, Grant, View } from '../types';
+import type { GrantMatch, Grant, View } from '../types';
 import { geminiService } from '../services/geminiService';
 import { supabase } from '../lib/supabase';
 import { mockGrants } from '../data/mockGrants';
 import { BookmarkIcon } from './icons';
 import GrantDraftingModal from './GrantDraftingModal';
 import OrgCard from './OrgCard';
+import { useAppContext } from '../context/AppContext';
+import { useOrgContext } from '../context/OrgContext';
 
 const ScoreBadge: React.FC<{ score: number }> = ({ score }) => {
   const color = score > 85 ? 'bg-green-100 text-green-800' : score > 60 ? 'bg-yellow-100 text-yellow-800' : 'bg-red-100 text-red-800';
   return <span className={`px-2.5 py-1 text-xs font-semibold rounded-full ${color}`}>{score}% Match</span>;
 };
 
-interface DashboardProps {
-  profile: OrganizationProfile | null;
-  userProfile: UserProfile;
-  userOrgs: OrgMembership[];
-  activeOrgId: string | null;
-  savedGrantIds: string[];
-  savedCountByOrg: Record<string, number>;
-  orgStatsMap: Record<string, OrgStats>;
-  onToggleSave: (id: string) => void;
-  onSetActiveOrg: (orgId: string | null) => void;
-  setCurrentView: (view: View) => void;
-}
-
-const Dashboard: React.FC<DashboardProps> = ({
-  profile,
-  userProfile,
-  userOrgs,
-  activeOrgId,
-  savedGrantIds,
-  savedCountByOrg,
-  orgStatsMap,
-  onToggleSave,
-  onSetActiveOrg,
-  setCurrentView,
-}) => {
+const Dashboard: React.FC = () => {
+  const { userProfile, setCurrentView } = useAppContext();
+  const { organizationProfile: profile, activeOrgId, userOrgs, savedGrantIds, savedCountByOrg, orgStatsMap, handleToggleSaveGrant: onToggleSave, handleSetActiveOrg: onSetActiveOrg } = useOrgContext();
   const [loading, setLoading] = useState(true);
   const [matches, setMatches] = useState<GrantMatch[]>([]);
   const [error, setError] = useState<string | null>(null);

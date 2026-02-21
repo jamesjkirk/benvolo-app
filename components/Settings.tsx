@@ -4,17 +4,14 @@ import { FEDERAL_COMPLIANCE_LIST_2025 } from '../data/complianceList';
 import { XIcon } from './icons';
 import { ORG_TYPE_OPTIONS, baseInputStyles as sharedInputStyles } from '../data/constants';
 import FormRow from './ui/FormRow';
+import { useOrgContext } from '../context/OrgContext';
 
-interface SettingsProps {
-  initialProfile: OrganizationProfile;
-  onSave: (profile: OrganizationProfile) => void;
-}
-
-const Settings: React.FC<SettingsProps> = ({ initialProfile, onSave }) => {
+const Settings: React.FC = () => {
+  const { organizationProfile: initialProfile, handleSaveProfile: onSave } = useOrgContext();
   const [profile, setProfile] = useState<OrganizationProfile>({
-    ...initialProfile,
-    custom_avoid_keywords: initialProfile.custom_avoid_keywords || [],
-    enable_federal_compliance: initialProfile.enable_federal_compliance || false
+    ...(initialProfile ?? {}),
+    custom_avoid_keywords: initialProfile?.custom_avoid_keywords || [],
+    enable_federal_compliance: initialProfile?.enable_federal_compliance || false
   });
 
   const [customKeywordInput, setCustomKeywordInput] = useState('');

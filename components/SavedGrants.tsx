@@ -1,13 +1,10 @@
 import React from 'react';
 import { mockGrants } from '../data/mockGrants';
 import { BookmarkIcon } from './icons';
+import { useOrgContext } from '../context/OrgContext';
 
-interface SavedGrantsProps {
-  savedGrantIds: string[];
-  onToggleSave: (id: string) => void;
-}
-
-const SavedGrants: React.FC<SavedGrantsProps> = ({ savedGrantIds, onToggleSave }) => {
+const SavedGrants: React.FC = () => {
+  const { savedGrantIds, handleToggleSaveGrant: onToggleSave } = useOrgContext();
   // In a real app, you might fetch these by ID from an API.
   // Here we filter the mock list.
   const savedGrants = mockGrants.filter(grant => savedGrantIds.includes(grant.id));

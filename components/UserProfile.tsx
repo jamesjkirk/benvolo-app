@@ -1,14 +1,11 @@
 import React, { useState } from 'react';
 import type { UserProfile } from '../types';
 import { UserIcon } from './icons';
+import { useAppContext } from '../context/AppContext';
 
-interface UserProfileProps {
-  initialProfile: UserProfile;
-  onSave: (profile: UserProfile) => void;
-}
-
-const UserProfile: React.FC<UserProfileProps> = ({ initialProfile, onSave }) => {
-  const [profile, setProfile] = useState<UserProfile>(initialProfile);
+const UserProfile: React.FC = () => {
+  const { userProfile: initialProfile, handleSaveUserProfile: onSave } = useAppContext();
+  const [profile, setProfile] = useState<UserProfile>(initialProfile!);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
 

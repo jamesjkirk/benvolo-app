@@ -558,6 +558,14 @@ create index if not exists grants_deadline_idx on grants(deadline);
 create index if not exists grants_embedding_idx on grants
   using hnsw (embedding vector_cosine_ops);
 
+-- High-frequency query patterns (identified in Feb 2026 architecture review)
+-- pipeline_entries: filter by org + status (dashboard stats, saved grants list)
+create index if not exists pipeline_entries_org_status_idx on pipeline_entries(organization_id, status);
+-- organization_members: look up all orgs for a given user (fetchData step 2)
+create index if not exists organization_members_user_id_idx on organization_members(user_id);
+-- projects: filter by org + active status (org stats query)
+create index if not exists projects_org_status_idx on projects(organization_id, status);
+
 -- ============================================================
 -- 8. Row Level Security
 -- ============================================================
@@ -748,14 +756,34 @@ drop policy if exists "Compliance rules are public" on compliance_rules;
 create policy "Compliance rules are public" on compliance_rules for select to authenticated using (deleted_at is null);
 
 -- Organization Compliance Settings (no deleted_at on this junction table)
+-- SELECT: all org members can view compliance settings
 drop policy if exists "Users can view own compliance settings" on organization_compliance_settings;
 create policy "Users can view own compliance settings" on organization_compliance_settings for select to authenticated using (
   organization_id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
 );
 
+-- INSERT/UPDATE/DELETE: restricted to admins and editors (viewers cannot modify)
 drop policy if exists "Users can manage own compliance settings" on organization_compliance_settings;
-create policy "Users can manage own compliance settings" on organization_compliance_settings for all to authenticated using (
-  organization_id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
+drop policy if exists "Editors can modify compliance settings" on organization_compliance_settings;
+create policy "Editors can modify compliance settings" on organization_compliance_settings for insert to authenticated with check (
+  organization_id in (
+    select organization_id from organization_members
+    where user_id = auth.uid() and role in ('admin', 'editor') and deleted_at is null
+  )
+);
+drop policy if exists "Editors can update compliance settings" on organization_compliance_settings;
+create policy "Editors can update compliance settings" on organization_compliance_settings for update to authenticated using (
+  organization_id in (
+    select organization_id from organization_members
+    where user_id = auth.uid() and role in ('admin', 'editor') and deleted_at is null
+  )
+);
+drop policy if exists "Editors can delete compliance settings" on organization_compliance_settings;
+create policy "Editors can delete compliance settings" on organization_compliance_settings for delete to authenticated using (
+  organization_id in (
+    select organization_id from organization_members
+    where user_id = auth.uid() and role in ('admin', 'editor') and deleted_at is null
+  )
 );
 
 -- Ingestion Logs: readable only by platform admins (Benvolo staff)

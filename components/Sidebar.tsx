@@ -1,23 +1,17 @@
 import React from 'react';
-import type { View, OrgMembership } from '../types';
+import type { View } from '../types';
 import {
   DashboardIcon, SearchIcon, BookmarkIcon, SettingsIcon, XIcon,
   FolderIcon, UsersIcon, OfficeBuildingIcon, ShieldIcon,
   DatabaseIcon, ClipboardListIcon,
 } from './icons';
 import OrgSwitcher from './OrgSwitcher';
+import { useAppContext } from '../context/AppContext';
+import { useOrgContext } from '../context/OrgContext';
 
 interface SidebarProps {
-  currentView: View;
-  setCurrentView: (view: View) => void;
   isOpen: boolean;
   onClose: () => void;
-  platformRole?: 'user' | 'platform_admin';
-  orgMemberRole?: 'admin' | 'editor' | 'viewer' | null;
-  // Multi-org props
-  userOrgs: OrgMembership[];
-  activeOrgId: string | null;
-  onSetActiveOrg: (orgId: string | null) => void;
 }
 
 const NavLink: React.FC<{
@@ -47,11 +41,10 @@ const SectionLabel: React.FC<{ label: string }> = ({ label }) => (
   </div>
 );
 
-const Sidebar: React.FC<SidebarProps> = ({
-  currentView, setCurrentView, isOpen, onClose,
-  platformRole = 'user', orgMemberRole,
-  userOrgs, activeOrgId, onSetActiveOrg,
-}) => {
+const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
+  const { currentView, setCurrentView, userProfile } = useAppContext();
+  const { userOrgs, activeOrgId, orgMemberRole, handleSetActiveOrg: onSetActiveOrg } = useOrgContext();
+  const platformRole = userProfile?.platform_role ?? 'user';
 
   const handleNavClick = (view: View) => {
     setCurrentView(view);

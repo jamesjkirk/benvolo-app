@@ -1,9 +1,8 @@
 import React from 'react';
 import type { View } from '../../types';
+import { useAppContext } from '../../context/AppContext';
 
 interface AdminLayoutProps {
-  currentView: View;
-  setCurrentView: (view: View) => void;
   children: React.ReactNode;
 }
 
@@ -18,7 +17,8 @@ const tabs: { view: View; label: string }[] = [
   { view: 'admin-audit-log', label: 'Audit Log' },
 ];
 
-const AdminLayout: React.FC<AdminLayoutProps> = ({ currentView, setCurrentView, children }) => {
+const AdminLayout: React.FC<AdminLayoutProps> = ({ children }) => {
+  const { currentView, setCurrentView } = useAppContext();
   return (
     <div className="min-h-full">
       {/* Colored top border */}

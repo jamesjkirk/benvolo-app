@@ -1,15 +1,10 @@
 import React, { useState } from 'react';
-import type { OrganizationProfile } from '../types';
 import { mockGrants } from '../data/mockGrants';
 import { SearchIcon, BookmarkIcon } from './icons';
+import { useOrgContext } from '../context/OrgContext';
 
-interface SearchProps {
-  profile: OrganizationProfile;
-  savedGrantIds: string[];
-  onToggleSave: (id: string) => void;
-}
-
-const Search: React.FC<SearchProps> = ({ profile, savedGrantIds, onToggleSave }) => {
+const Search: React.FC = () => {
+  const { savedGrantIds, handleToggleSaveGrant: onToggleSave } = useOrgContext();
   const [searchTerm, setSearchTerm] = useState('');
   const [category, setCategory] = useState('all');
   
