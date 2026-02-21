@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { GoogleGenAI, Type } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
+import { randomUUID } from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { FEDERAL_COMPLIANCE_LIST_2025 } from './data/complianceList';
@@ -328,7 +329,7 @@ async function startServer() {
       return res.status(400).json({ error: 'Missing required fields.' });
     }
 
-    const orgId = crypto.randomUUID();
+    const orgId = randomUUID();
 
     // All four steps must succeed; if any fail, return the error. (A proper
     // transaction would need Postgres RPC — this is good enough for onboarding
