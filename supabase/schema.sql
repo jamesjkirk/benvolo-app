@@ -607,6 +607,22 @@ as $$
   );
 $$;
 
+-- Helper function: return current user's active org IDs without triggering RLS
+-- on organization_members. Used by all org-scoped SELECT policies to avoid the
+-- infinite-recursion 500 that occurs when a policy on a table references itself.
+-- SECURITY DEFINER bypasses RLS for this specific read.
+create or replace function public.get_user_org_ids()
+returns setof uuid
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select organization_id
+  from public.organization_members
+  where user_id = auth.uid() and deleted_at is null;
+$$;
+
 -- Profiles
 drop policy if exists "Users can see own profile" on profiles;
 create policy "Users can see own profile" on profiles for select to authenticated using (
@@ -632,7 +648,7 @@ create policy "Users can see own org" on organizations for select to authenticat
   deleted_at is null
   and (
     id in (select organization_id from profiles where id = auth.uid() and deleted_at is null)
-    or id in (select organization_id from organization_members where user_id = auth.uid() and deleted_at is null)
+    or id in (select public.get_user_org_ids())
   )
 );
 
@@ -649,17 +665,13 @@ drop policy if exists "Users can insert organization" on organizations;
 create policy "Users can insert organization" on organizations for insert to authenticated with check (true);
 
 -- Organization Members
--- Uses organization_members itself (not profiles) as the source of truth for
--- org membership (Option A). Postgres does not apply RLS to the inner subquery
--- when it references the same table from within a policy, so there is no
--- infinite recursion risk.
+-- Uses get_user_org_ids() (a SECURITY DEFINER function) to avoid infinite
+-- recursion: a direct self-referential subquery in an organization_members
+-- policy causes Supabase/PostgREST to return 500.
 drop policy if exists "Users can view members of their orgs" on organization_members;
 create policy "Users can view members of their orgs" on organization_members for select to authenticated using (
   deleted_at is null
-  and organization_id in (
-    select organization_id from organization_members
-    where user_id = auth.uid() and deleted_at is null
-  )
+  and organization_id in (select public.get_user_org_ids())
 );
 
 drop policy if exists "Users can insert into members" on organization_members;
@@ -685,18 +697,18 @@ create policy "Org admins can update members" on organization_members for update
 drop policy if exists "Users can view org projects" on projects;
 create policy "Users can view org projects" on projects for select to authenticated using (
   deleted_at is null
-  and organization_id in (select organization_id from organization_members where user_id = auth.uid() and deleted_at is null)
+  and organization_id in (select public.get_user_org_ids())
 );
 
 drop policy if exists "Users can insert org projects" on projects;
 create policy "Users can insert org projects" on projects for insert to authenticated with check (
-  organization_id in (select organization_id from organization_members where user_id = auth.uid() and deleted_at is null)
+  organization_id in (select public.get_user_org_ids())
 );
 
 drop policy if exists "Users can update org projects" on projects;
 create policy "Users can update org projects" on projects for update to authenticated using (
   deleted_at is null
-  and organization_id in (select organization_id from organization_members where user_id = auth.uid() and deleted_at is null)
+  and organization_id in (select public.get_user_org_ids())
 );
 
 -- Funders & Grants (public read to all authenticated users, excluding soft-deleted)
@@ -710,24 +722,24 @@ create policy "Grants are public" on grants for select to authenticated using (d
 drop policy if exists "Users can view own pipeline" on pipeline_entries;
 create policy "Users can view own pipeline" on pipeline_entries for select to authenticated using (
   deleted_at is null
-  and organization_id in (select organization_id from organization_members where user_id = auth.uid() and deleted_at is null)
+  and organization_id in (select public.get_user_org_ids())
 );
 
 drop policy if exists "Users can insert own pipeline" on pipeline_entries;
 create policy "Users can insert own pipeline" on pipeline_entries for insert to authenticated with check (
-  organization_id in (select organization_id from organization_members where user_id = auth.uid() and deleted_at is null)
+  organization_id in (select public.get_user_org_ids())
 );
 
 drop policy if exists "Users can update own pipeline" on pipeline_entries;
 create policy "Users can update own pipeline" on pipeline_entries for update to authenticated using (
-  organization_id in (select organization_id from organization_members where user_id = auth.uid() and deleted_at is null)
+  organization_id in (select public.get_user_org_ids())
 );
 
 -- Keep DELETE policy for now (app still calls .delete() for pipeline unsave;
 -- we'll switch to soft delete in the frontend but RLS shouldn't block it during transition)
 drop policy if exists "Users can delete own pipeline" on pipeline_entries;
 create policy "Users can delete own pipeline" on pipeline_entries for delete to authenticated using (
-  organization_id in (select organization_id from organization_members where user_id = auth.uid() and deleted_at is null)
+  organization_id in (select public.get_user_org_ids())
 );
 
 -- Application Drafts
@@ -736,7 +748,7 @@ create policy "Users can view own drafts" on application_drafts for select to au
   deleted_at is null
   and pipeline_entry_id in (
     select id from pipeline_entries where organization_id in (
-      select organization_id from organization_members where user_id = auth.uid() and deleted_at is null
+      select public.get_user_org_ids()
     )
   )
 );
@@ -745,7 +757,7 @@ drop policy if exists "Users can insert own drafts" on application_drafts;
 create policy "Users can insert own drafts" on application_drafts for insert to authenticated with check (
   pipeline_entry_id in (
     select id from pipeline_entries where organization_id in (
-      select organization_id from organization_members where user_id = auth.uid() and deleted_at is null
+      select public.get_user_org_ids()
     )
   )
 );
@@ -755,7 +767,7 @@ create policy "Users can update own drafts" on application_drafts for update to 
   deleted_at is null
   and pipeline_entry_id in (
     select id from pipeline_entries where organization_id in (
-      select organization_id from organization_members where user_id = auth.uid() and deleted_at is null
+      select public.get_user_org_ids()
     )
   )
 );
@@ -771,7 +783,7 @@ create policy "Compliance rules are public" on compliance_rules for select to au
 -- SELECT: all org members can view compliance settings
 drop policy if exists "Users can view own compliance settings" on organization_compliance_settings;
 create policy "Users can view own compliance settings" on organization_compliance_settings for select to authenticated using (
-  organization_id in (select organization_id from organization_members where user_id = auth.uid() and deleted_at is null)
+  organization_id in (select public.get_user_org_ids())
 );
 
 -- INSERT/UPDATE/DELETE: restricted to admins and editors (viewers cannot modify)
