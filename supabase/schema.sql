@@ -907,13 +907,14 @@ begin
 end $$;
 
 -- ============================================================
--- 14. Security: Block platform_role self-promotion
+-- 14. Security: Block platform_role self-promotion (with bootstrap exception)
 -- ============================================================
--- Prevents any non-admin user from updating their own platform_role.
+-- Prevents any non-admin user from updating their own platform_role, EXCEPT:
+-- - The very first platform_admin can be created when none exist (bootstrap)
+-- - After the first admin exists, only platform admins can promote/demote users
 -- Even though the RLS "Users can update own profile" policy restricts updates
 -- to the owner's own row, it doesn't restrict which columns can change.
 -- This trigger adds column-level enforcement as a second layer of defense.
--- Platform admins (checked via is_platform_admin()) are allowed through.
 -- ============================================================
 
 create or replace function public.prevent_platform_role_self_promotion()
@@ -921,6 +922,17 @@ returns trigger as $$
 begin
   -- Only intervene if platform_role is actually changing
   if NEW.platform_role is distinct from OLD.platform_role then
+    -- Bootstrap exception: allow the very first platform admin to be created
+    -- (only if no other platform admins exist yet in the system)
+    if not exists (
+      select 1 from public.profiles
+      where platform_role = 'platform_admin' and deleted_at is null
+    ) then
+      -- No platform admins exist yet; allow this update to bootstrap the first one
+      return NEW;
+    end if;
+
+    -- After bootstrap, only existing platform admins can promote/demote users
     if not is_platform_admin() then
       raise exception 'permission denied: only platform admins can change platform_role';
     end if;
