@@ -948,17 +948,18 @@ create trigger prevent_platform_role_self_promotion
 
 -- ============================================================
 -- 16. FK: organization_members.user_id → profiles(id)
--- Required so PostgREST can resolve .select('*, profiles(...)')
+-- Required so PostgREST can resolve .select('*, organization_members(...)')
 -- ============================================================
+-- Check if FK exists by looking for any constraint on this column pair
 do $$
 begin
   if not exists (
-    select 1 from information_schema.table_constraints
-    where constraint_name = 'organization_members_user_id_fkey_profiles'
-    and table_name = 'organization_members'
+    select 1 from information_schema.referential_constraints
+    where table_name = 'organization_members'
+      and constraint_name ilike 'organization_members_user_id%'
   ) then
     alter table organization_members
-      add constraint organization_members_user_id_fkey_profiles
+      add constraint organization_members_user_id_fkey
       foreign key (user_id) references profiles(id) on delete cascade;
   end if;
 end $$;
