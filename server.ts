@@ -123,6 +123,38 @@ ${lines.join('\n')}
   return section;
 }
 
+// ─── Gemini retry helper ──────────────────────────────────────────────────────
+/**
+ * Wraps a Gemini generateContent call with exponential backoff on 429 errors.
+ * This handles transient RPM/quota spikes gracefully without dropping results.
+ */
+async function generateWithRetry<T>(
+  fn: () => Promise<T>,
+  maxRetries = 3,
+  baseDelayMs = 1000
+): Promise<T> {
+  let lastError: any;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      lastError = err;
+      const is429 =
+        err?.status === 429 ||
+        err?.httpCode === 429 ||
+        String(err?.message ?? '').includes('429') ||
+        String(err?.message ?? '').toLowerCase().includes('quota');
+      if (!is429 || attempt === maxRetries) throw err;
+      const delay = baseDelayMs * Math.pow(2, attempt) + Math.random() * 500;
+      console.warn(
+        `[gemini] Rate limited — retrying in ${Math.round(delay)}ms (attempt ${attempt + 1}/${maxRetries})`
+      );
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+  throw lastError;
+}
+
 // ─── Background matching job ───────────────────────────────────────────────────
 // Tracks org IDs that are currently being scored to prevent duplicate parallel jobs.
 const activeMatchingJobs = new Set<string>();
@@ -179,21 +211,23 @@ OUTPUT:
 Return JSON with match_score (0–100) and a one-sentence match_reasoning.`;
 
     try {
-      const response = await genAI!.models.generateContent({
-        model: 'gemini-3-flash-preview',
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              match_score: { type: Type.NUMBER },
-              match_reasoning: { type: Type.STRING },
+      const response = await generateWithRetry(() =>
+        genAI!.models.generateContent({
+          model: 'gemini-3-flash',
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                match_score: { type: Type.NUMBER },
+                match_reasoning: { type: Type.STRING },
+              },
+              required: ['match_score', 'match_reasoning'],
             },
-            required: ['match_score', 'match_reasoning'],
           },
-        },
-      });
+        })
+      );
 
       const result = JSON.parse(response.text || '{}');
       const match_score: number = result.match_score ?? 0;
@@ -219,7 +253,7 @@ Return JSON with match_score (0–100) and a one-sentence match_reasoning.`;
       // Skip — not written to DB; will be retried next run.
     }
 
-    await new Promise(resolve => setTimeout(resolve, 150));
+    await new Promise(resolve => setTimeout(resolve, 500));
   }
 
   activeMatchingJobs.delete(orgId);
@@ -508,25 +542,27 @@ OUTPUT:
 Return JSON with match_score (0–100) and a one-sentence match_reasoning.`;
 
       try {
-        const response = await genAI.models.generateContent({
-          model: 'gemini-3-flash-preview',
-          contents: prompt,
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                match_score: { type: Type.NUMBER },
-                match_reasoning: { type: Type.STRING },
+        const response = await generateWithRetry(() =>
+          genAI.models.generateContent({
+            model: 'gemini-3-flash',
+            contents: prompt,
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  match_score: { type: Type.NUMBER },
+                  match_reasoning: { type: Type.STRING },
+                },
+                required: ['match_score', 'match_reasoning'],
               },
-              required: ['match_score', 'match_reasoning'],
             },
-          },
-        });
+          })
+        );
         const result = JSON.parse(response.text || '{}');
         results.push({ ...grant, ...result });
-        // Brief pause between requests as a courtesy to the API
-        await new Promise(resolve => setTimeout(resolve, 150));
+        // Paced delay between requests to stay comfortably within RPM limits
+        await new Promise(resolve => setTimeout(resolve, 500));
       } catch (err: any) {
         console.error(`Error matching grant ${grant.id}:`, err.message);
         results.push({ ...grant, match_score: 0, match_reasoning: 'AI analysis unavailable.' });
@@ -629,10 +665,12 @@ Write a complete, compelling response to this question on behalf of the organiza
           parts.push({ inlineData: { mimeType: file.type, data: file.data } });
         }
       }
-      const response = await genAI.models.generateContent({
-        model: 'gemini-3.1-pro-preview',
-        contents: { parts },
-      });
+      const response = await generateWithRetry(() =>
+        genAI.models.generateContent({
+          model: 'gemini-3.1-pro',
+          contents: { parts },
+        })
+      );
       res.json({ text: response.text || 'No text generated.' });
     } catch (error: any) {
       console.error('Error generating draft:', error);
