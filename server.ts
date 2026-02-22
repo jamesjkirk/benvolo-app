@@ -40,6 +40,11 @@ const apiKey = process.env.GEMINI_API_KEY;
 if (!apiKey) {
   console.warn('WARNING: GEMINI_API_KEY is not set — AI features will be unavailable.');
 }
+if (apiKey) {
+  console.log(`[System] Gemini API Key detected. Ending in: ...${apiKey.slice(-4)}`);
+} else {
+  console.error("[System] NO GEMINI API KEY FOUND in environment variables.");
+}
 const genAI = apiKey ? new GoogleGenAI({ apiKey }) : null;
 
 // ─── AI Config (DB-backed with 5-minute cache, falls back to hardcoded defaults) ─
