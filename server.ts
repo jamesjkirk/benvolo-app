@@ -213,7 +213,7 @@ Return JSON with match_score (0–100) and a one-sentence match_reasoning.`;
     try {
       const response = await generateWithRetry(() =>
         genAI!.models.generateContent({
-          model: 'gemini-3-flash',
+          model: 'gemini-3-flash-preview',
           contents: prompt,
           config: {
             responseMimeType: 'application/json',
@@ -266,6 +266,11 @@ async function startServer() {
   const PORT = parseInt(process.env.PORT || '3000', 10);
 
   const isDev = process.env.NODE_ENV !== 'production';
+
+  // Railway (and most cloud platforms) sit behind a reverse proxy that sets
+  // X-Forwarded-For. Without this, express-rate-limit throws ERR_ERL_UNEXPECTED_X_FORWARDED_FOR
+  // and cannot correctly identify clients by IP.
+  app.set('trust proxy', 1);
 
   // Security headers.
   // In dev, disable CSP entirely — Vite's HMR requires inline scripts and ws:// connections
@@ -544,7 +549,7 @@ Return JSON with match_score (0–100) and a one-sentence match_reasoning.`;
       try {
         const response = await generateWithRetry(() =>
           genAI.models.generateContent({
-            model: 'gemini-3-flash',
+            model: 'gemini-3-flash-preview',
             contents: prompt,
             config: {
               responseMimeType: 'application/json',
@@ -667,7 +672,7 @@ Write a complete, compelling response to this question on behalf of the organiza
       }
       const response = await generateWithRetry(() =>
         genAI.models.generateContent({
-          model: 'gemini-3.1-pro',
+          model: 'gemini-3.1-pro-preview',
           contents: { parts },
         })
       );
