@@ -27,6 +27,14 @@ export interface OrganizationProfile {
   enable_federal_compliance?: boolean;
   custom_avoid_keywords?: string[];
 
+  // Geographic filtering — used as a hard pre-filter before AI matching calls.
+  // state_code: two-letter US state abbreviation (e.g. 'CA', 'ME').
+  //   When null, geographic state filtering is bypassed and the Dashboard shows a
+  //   "Add your state in Settings to filter grants by location" banner.
+  // country_code: ISO 3166-1 alpha-2 (e.g. 'US'). Defaults to 'US' in the DB.
+  state_code?: string;
+  country_code?: string;
+
   // Legacy field
   avoid_keywords?: string;
 
@@ -115,25 +123,120 @@ export interface Project {
 }
 
 // ============================================================
-// Grants & Funders
+// Funders
 // ============================================================
+
+export interface Funder {
+  id: string;
+  name: string;
+  website?: string | null;
+  contact_email?: string | null;
+  funder_type?: 'federal' | 'state' | 'private_foundation' | 'corporate' | 'community_foundation' | 'other';
+  /** IRS Employer Identification Number — canonical identifier for US nonprofits */
+  ein?: string | null;
+  /** Total annual grant dollars; used to rank the master grantmaker list */
+  annual_giving_usd?: number | null;
+  has_grant_database?: boolean;
+  grant_database_url?: string | null;
+  funder_source?: string | null;
+  last_synced_at?: string | null;
+  // Audit
+  created_at?: string;
+  updated_at?: string | null;
+  deleted_at?: string | null;
+}
+
+// ============================================================
+// Grants
+// ============================================================
+
+/**
+ * Allowed values for grants.source. Maintained here (not as a DB CHECK constraint)
+ * so adding a new adapter never requires a schema migration.
+ */
+export type GrantSource =
+  | 'grants_gov'         // Grants.gov REST delta or XML seed
+  | 'simpler_grants_gov' // Simpler.Grants.gov API
+  | 'ca_state'           // California data.ca.gov CKAN API
+  | 'ny_state'           // New York Socrata portal
+  | 'wa_state'           // Washington Socrata portal
+  | 'tx_state'           // Texas Socrata portal
+  | 'ford_foundation'    // Ford Foundation grant-api JSON
+  | 'gates_foundation'   // Gates Foundation CSV bulk download
+  | 'irs_990pf'          // IRS Form 990-PF XML / GivingTuesday API
+  | 'manual'             // Manually entered via admin panel
+  | 'other';             // Other scraped/imported sources
 
 export interface Grant {
   id: string;
   title: string;
-  funder: string;
-  description: string;
-  amount: number;
-  deadline: string;
-  category: string;
-  eligibility: string;
-  source: string;
-  source_url: string;
+  description?: string | null;
+
+  // Funder — funder_id is the DB FK; `funder` (string) is the name populated via JOIN
+  funder_id?: string | null;
+  funder?: string;
+
+  // Amount — DB stores min/max separately. `amount` is a legacy alias used by mockGrants
+  // and some display helpers; prefer amount_min/amount_max for new code.
+  amount?: number;
+  amount_min?: number | null;
+  amount_max?: number | null;
+
+  deadline?: string | null;
+  category?: string;
+  eligibility?: string | null;
+
+  // Ingestion provenance
+  source?: GrantSource | string;
+  source_url?: string | null;
+  external_id?: string | null;
+  grant_status?: 'active' | 'expired' | 'archived';
+  last_synced_at?: string | null;
+
+  // Federal-specific
+  /** CFDA / Assistance Listings Number. Federal grants only (format: ##.###); null for all other sources. */
+  cfda_number?: string | null;
+  /** Date the opportunity was posted by the source. Used as delta-sync cursor for Grants.gov daily sync. */
+  posted_date?: string | null;
+  /** Date the source fully archives the record. Distinct from deadline:
+   *  deadline passing → grant_status='expired'; archive_date passing → grant_status='archived'. */
+  archive_date?: string | null;
+  /** Funding instrument type. Allows filtering out procurement_contract records.
+   *  Values: 'grant' | 'cooperative_agreement' | 'procurement_contract' | 'other' */
+  funding_type?: 'grant' | 'cooperative_agreement' | 'procurement_contract' | 'other' | null;
+
+  // Geographic eligibility — used as a hard pre-filter before AI matching calls.
+  // NULL means no restriction (not US-only — adapters set this explicitly per source).
+  eligible_states?: string[] | null;
+  eligible_countries?: string[] | null;
+
+  // Audit
+  created_at?: string;
+  updated_at?: string | null;
+  deleted_at?: string | null;
 }
 
 export interface GrantMatch extends Grant {
   match_score: number;
   match_reasoning: string;
+}
+
+// ============================================================
+// Ingestion
+// ============================================================
+
+export interface IngestionLog {
+  id: string;
+  source: string;
+  started_at: string;
+  completed_at?: string | null;
+  status: 'running' | 'completed' | 'failed';
+  grants_added: number;
+  grants_updated: number;
+  grants_skipped: number;
+  funders_added: number;
+  error_message?: string | null;
+  triggered_by: 'manual' | 'scheduled' | 'admin_ui';
 }
 
 // ============================================================

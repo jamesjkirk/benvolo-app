@@ -100,6 +100,8 @@ We separate "Users" (logins) from "Organizations" (profiles). This allows for fu
 *   `annual_income` (NUMERIC)
 *   `emphasize_keywords` (TEXT[])
 *   `avoid_keywords` (TEXT[])
+*   `state_code` (TEXT) - *Two-letter US state abbreviation (e.g. 'CA', 'ME'). Required for geographic grant filtering. Exposed in Settings form.*
+*   `country_code` (TEXT, default 'US') - *ISO 3166-1 alpha-2. Default 'US'. Used as pre-filter for international grants.*
 *   `embedding` (VECTOR) - *Stores the AI semantic representation of the organization profile.*
 
 **3. `organization_members` (Junction)**
@@ -138,9 +140,15 @@ This data is global and shared across all users.
 *   `source_url` (VARCHAR)
 *   `embedding` (VECTOR) - *Stores the AI semantic representation of the grant. Used for "Vector Search" to find relevant grants instantly before detailed AI scoring.*
 *   `search_vector` (TSVECTOR) - *For high-performance traditional keyword search.*
-*   `source` (ENUM: 'grants_gov', 'simpler_grants_gov', 'ca_state', 'ford_foundation', 'gates_foundation', 'irs_990pf', 'manual', 'other') - *Which ingestion adapter created this record*
-*   `external_id` (TEXT) - *ID from the source system (e.g. Grants.gov opportunity number). Combined with `source` as a unique deduplication key.*
-*   `grant_status` (ENUM: 'active', 'expired', 'archived') - *Lifecycle state. A nightly job marks records expired when `deadline < now()`.*
+*   `source` (TEXT) - *Which ingestion adapter created this record (e.g. 'grants_gov', 'ca_state', 'ny_state', 'ford_foundation'). **Unconstrained text** — enforced via TypeScript enum in `types.ts`, not a DB CHECK constraint, so new adapters never require a schema migration.*
+*   `external_id` (TEXT) - *ID from the source system. For Grants.gov: `OpportunityID` (stable integer, cast to string). For Socrata: dataset row ID. Combined with `source` as a unique deduplication key.*
+*   `grant_status` (TEXT: 'active' | 'expired' | 'archived') - *Lifecycle state. A nightly job marks records expired when `deadline < now()`.*
+*   `cfda_number` (TEXT, nullable) - *Catalog of Federal Domestic Assistance / Assistance Listings Number. Federal grants only (format: `##.###`); null for all other sources.*
+*   `eligible_states` (TEXT[], nullable) - *Two-letter state codes where this grant can be applied. NULL = no geographic restriction. Hard-filtered in matching before any AI call.*
+*   `eligible_countries` (TEXT[], nullable) - *ISO country codes. NULL = unrestricted (not defaulted to US — adapters set this explicitly to avoid misclassifying international foundation grants).*
+*   `posted_date` (DATE, nullable) - *When the opportunity was posted by the source. Used as the delta-sync cursor for the Grants.gov daily REST sync ("give me everything posted since yesterday").*
+*   `archive_date` (DATE, nullable) - *When the source fully archives the record. Distinct from `deadline`: deadline passing → `'expired'`; archive_date passing → `'archived'`. See Lifecycle Management.*
+*   `funding_type` (TEXT, nullable) - *Funding instrument type. Values: `'grant'` \| `'cooperative_agreement'` \| `'procurement_contract'` \| `'other'`. Allows filtering out procurement contracts, which are rarely relevant to nonprofits.*
 *   `last_synced_at` (TIMESTAMP) - *Last successful re-sync from source*
 *   `raw_data` (JSONB) - *Original API/scrape response. Preserved for debugging and schema re-parsing.*
 
@@ -204,6 +212,7 @@ This section manages the dynamic lists of banned words and sensitivity settings.
 1.  **GIN Index on `grants.search_vector`**: Lightning-fast keyword searching (e.g., "Find grants mentioning 'hydroponics'").
 2.  **HNSW Index on `grants.embedding`**: Fast approximate nearest-neighbor search for AI matching.
 3.  **B-Tree Index on `grants.deadline`**: Lifecycle filtering ("upcoming" vs "expired").
+4.  **B-Tree Index on `grants.archive_date`**: Supports Step 2 of the two-step lifecycle job (archive_date passing → `'archived'`).
 4.  **Composite Index on `(grant_status, deadline)`**: Most common query pattern — active grants sorted by deadline.
 5.  **Unique Partial Index on `(source, external_id) WHERE external_id IS NOT NULL`**: Prevents duplicate ingestion of the same grant across re-runs.
 
@@ -238,17 +247,24 @@ Here is a proposed sprint-based plan to build the MVP.
     *   Conduct initial user testing on the core discovery flow.
 
 *   **Sprint 5: Real Data — Phase B1 (Federal + Structured APIs).**
-    *   Run updated `schema.sql` in Supabase to apply new columns and tables.
-    *   Build **Grants.gov adapter** (`server/ingest/grantsGov.js`): paginated `search2` calls, normalize to `grants`+`funders` schema, upsert via `source`+`external_id`.
-    *   Build **ingestion orchestrator**: Express route `POST /api/admin/ingest/:source`, writes to `ingestion_logs`.
-    *   Build basic **Admin Panel page** in app: "Run Ingestion" buttons per source, last-run status from `ingestion_logs`.
-    *   Update `Search.tsx` and `Dashboard.tsx` to query `grants` table (filtered to `grant_status = 'active'`) instead of importing `mockGrants.ts`.
+    *   Apply schema migration: add `eligible_states`, `eligible_countries`, `cfda_number` to `grants`; add `state_code`, `country_code` to `organizations`; drop `source` CHECK constraint (see Section 6).
+    *   Add `state_code` field to the Settings form (required for geographic filtering).
+    *   Build **Grants.gov adapter** (`server/ingest/GrantsGovAdapter.ts`):
+        *   **Sync mode** (daily): paginated `v1/api/search2` REST calls — use `OpportunityID` as `external_id`.
+        *   **Seed mode** (initial + weekly audit): streaming SAX parse of bulk XML extract (`.zip`). Route returns `202 Accepted` immediately; progress via Supabase Realtime on `ingestion_logs`.
+    *   Build **ingestion orchestrator**: Express route `POST /api/admin/ingest/:source`, writes `'running'` log immediately, updates to `'completed'`/`'failed'` on finish. Returns `202 Accepted`.
+    *   Build **normalization layer**: each adapter's `normalize()` maps source fields → standard `Grant` interface, including `funder_id` from a prior `upsertFunder()` call.
+    *   Implement **AdminIngestion.tsx**: replaces "Coming Soon" stub with run buttons per source, Realtime-updated log table (source, status, counts, duration, errors).
+    *   Once grant data is in DB: switch `Search.tsx` and `Dashboard.tsx` to query `grants` table (`grant_status = 'active'`). **Run `DELETE FROM pipeline_entries WHERE grant_id NOT IN (SELECT id FROM grants)`** before enabling — clears orphaned mock-data entries.
+    *   Add **geographic pre-filter** to `processGrantsInBackground` in `server.ts`: skip grants where `eligible_states` is set and does not include `org.state_code`. Skip grants where `eligible_countries` is set and does not include `org.country_code`. When `org.state_code` is null, bypass the state filter and show a Dashboard banner: "Add your state in Settings to filter grants by location."
 
 *   **Sprint 6: Real Data — Phase B1 continued (State + Foundation APIs).**
-    *   Build **California CKAN adapter** (`server/ingest/caState.js`).
-    *   Build **Ford Foundation adapter** (`server/ingest/fordFoundation.js`): paginate `/grant-api` JSON endpoint.
-    *   Build **Gates Foundation CSV importer** (`server/ingest/gatesFoundation.js`): parse bulk CSV download.
-    *   Add **lifecycle management**: nightly Express job to set `grant_status = 'expired'` where `deadline < now()`.
+    *   Build **generic Socrata adapter** (`server/ingest/SocrataAdapter.ts`): one adapter configurable per state via a `SocrataConfig` object (endpoint URL, field map, source name). Initial configs: `ny_state`, `wa_state`, `tx_state`.
+    *   Build **California CKAN adapter** (`server/ingest/CAStateAdapter.ts`) — CA uses CKAN, not Socrata; needs its own adapter.
+    *   Build **Ford Foundation adapter** (`server/ingest/FordFoundationAdapter.ts`): paginate `/grant-api` JSON endpoint.
+    *   Build **Gates Foundation CSV importer** (`server/ingest/GatesFoundationAdapter.ts`): parse bulk CSV download.
+    *   **Build AdminGrants.tsx**: replaces "Coming Soon" stub — browse, search, soft-delete, and fix data quality issues in the live grants table.
+    *   Add **lifecycle management**: scheduled job (or manually triggered admin action) to set `grant_status = 'expired'` where `deadline < now()`.
     *   Enhance Admin Panel: per-source last-run timestamps, counts, error display.
 
 *   **Sprint 7: Real Data — Phase B2 (Master Grantmaker List + 990-PF).**
@@ -303,15 +319,39 @@ The ingestion pipeline is a **modular adapter system** running server-side. Each
                            api)
 ```
 
+### Adapter Pattern
+
+All adapters implement the `IngestAdapter` TypeScript **interface** (not an abstract class — interfaces are more flexible, easier to unit test, and don't impose a class hierarchy):
+
+```typescript
+export interface IngestAdapter {
+  source: string;                                         // matches grants.source value
+  fetch(params?: AdapterParams): AsyncGenerator<RawRecord>;
+  normalize(raw: RawRecord): NormalizedGrant | null;     // null = skip this record
+}
+```
+
+Each adapter is responsible for calling `upsertFunder(raw)` before returning a normalized grant, so `funder_id` is always populated. The orchestrator handles deduplication, upsert, and log writes — adapters never touch `ingestion_logs` directly.
+
+**`source` field strategy:** The `grants.source` column is unconstrained text. Allowed values are maintained as a TypeScript const in `server/ingest/sources.ts` and enforced at compile time — no DB CHECK constraint. This means adding a new adapter (`'ny_state'`, `'walton_family'`, etc.) never requires a schema migration.
+
 ### Source Adapters (Phase B1)
 
-| Adapter | Source | Auth | Data |
-|---------|--------|------|------|
-| `grantsGov.js` | `api.grants.gov/v1/api/search2` | None | All active federal opportunities |
-| `simplerGrantsGov.js` | `api.simpler.grants.gov` | Free API key | Richer federal data (min/max award, applicant types) |
-| `caState.js` | `data.ca.gov` CKAN API | None | California state grants, daily updates |
-| `fordFoundation.js` | `fordfoundation.org/grant-api` | None | ~6,159 Ford grants (paginated JSON) |
-| `gatesFoundation.js` | CSV download | None | All committed Gates grants (bulk import) |
+| Adapter | File | Source | Mode | `external_id` |
+|---------|------|--------|------|---------------|
+| `GrantsGovAdapter` | `server/ingest/GrantsGovAdapter.ts` | `api.grants.gov/v1/api/search2` | **sync** (REST delta, daily) + **seed** (XML stream, initial/weekly) | `OpportunityID` (stable int, cast to string) |
+| `SocrataAdapter` | `server/ingest/SocrataAdapter.ts` | Generic Socrata Open Data API | sync | Dataset row `id` |
+| `CAStateAdapter` | `server/ingest/CAStateAdapter.ts` | `data.ca.gov` CKAN API | sync | CKAN resource row ID |
+| `FordFoundationAdapter` | `server/ingest/FordFoundationAdapter.ts` | `fordfoundation.org/grant-api` | sync (paginated JSON) | Ford internal grant ID |
+| `GatesFoundationAdapter` | `server/ingest/GatesFoundationAdapter.ts` | CSV bulk download | seed (one-time import) | Row index or Gates grant ID |
+
+**Socrata state configs** (one generic adapter, per-state config objects):
+
+| Config key | Portal | `source` value |
+|---|---|---|
+| `NY_GRANTS` | `data.ny.gov` | `'ny_state'` |
+| `WA_GRANTS` | `data.wa.gov` | `'wa_state'` |
+| `TX_GRANTS` | `data.texas.gov` | `'tx_state'` |
 
 ### Source Adapters (Phase B2)
 
@@ -324,18 +364,170 @@ The ingestion pipeline is a **modular adapter system** running server-side. Each
 | `carnegie.js` | carnegie.org/grants | Since 2004 |
 | `rockefeller.js` | rockefellerfoundation.org | Past 5 years |
 
+### Grants.gov Dual-Path Strategy
+
+Federal grants use a two-mode ingestion approach:
+
+- **Sync mode (daily):** Call `v1/api/search2` REST endpoint with a date filter for grants posted in the last 24 hours. Fast, targeted, catches new postings.
+- **Seed mode (initial + weekly audit):** Download and stream-parse the bulk XML extract (`GrantsDBExtractYYYYMMDD.zip`). Used for the first-ever database population and a weekly full-state reconciliation to catch any records the REST delta may have missed.
+
+**Important implementation note:** The XML extract unzips to 150–300MB. Never parse it in the Express request handler synchronously — it will block the event loop. The route returns `202 Accepted` immediately, and the parsing runs in a background process with progress flowing back via Supabase Realtime on `ingestion_logs`. Use a SAX streaming parser (not `xml2js` buffered parse):
+
+```typescript
+import sax from 'sax';
+const parser = sax.createStream(true, { trim: true });
+parser.on('closetag', async (tag) => {
+  if (tag === 'OpportunityDetail') await upsertGrant(normalize(accumulated));
+});
+fs.createReadStream(extractPath).pipe(gunzip()).pipe(parser);
+```
+
+### GrantsGovAdapter Normalization Reference
+
+Complete field mapping from Grants.gov XML → our `grants` / `funders` schema. Sourced from the official XML extract documentation. All dates in the XML use `MMDDYYYY` format and must be parsed accordingly.
+
+| XML Element | Our Column | Notes |
+|---|---|---|
+| `OpportunityID` | `external_id` | Cast to string. Stable integer — use this, not `OpportunityNumber` |
+| `OpportunityTitle` | `title` | — |
+| `Description` | `description` | Max 18,000 chars |
+| `AgencyName` | `funders.name` | Via `upsertFunder()`; dedup on `AgencyCode` |
+| `AgencyCode` | `funders` lookup key | Store in `raw_data`; use as identity key when upserting funder |
+| `AwardCeiling` | `amount_max` | `0` → `null` (means "discretionary / not specified") |
+| `AwardFloor` | `amount_min` | `0` → `null` |
+| `EstimatedTotalProgramFunding` | `raw_data` only | Total pot across ALL awards — ≠ `amount_max`. Do not conflate. |
+| `CFDANumbers` | `cfda_number` | Format `##.###`. Multiple values → join with `, ` |
+| `CategoryOfFundingActivity` | `category` | **Decode via `FUNDING_ACTIVITY_CODES` map** (see below) |
+| `OpportunityCategory` | `raw_data` only | D/M/C/E/O — funding mechanism metadata, not useful to end users |
+| `FundingInstrumentType` | `funding_type` | Decode: `G`→`'grant'`, `CA`→`'cooperative_agreement'`, `PC`→`'procurement_contract'`, `O`→`'other'` |
+| `EligibleApplicants` | `eligibility` | **Decode via `ELIGIBLE_APPLICANT_CODES` map** (see below). Multiple codes possible — join decoded labels. Append `AdditionalInformationOnEligibility` if present. |
+| `PostDate` | `posted_date` | Parse `MMDDYYYY` → `Date` |
+| `CloseDate` | `deadline` | ⚠️ **FORECAST ONLY per docs** — verify actual synopsis element name against a real XML file before shipping. See risk note below. |
+| `ArchiveDate` | `archive_date` | Parse `MMDDYYYY` → `Date`. Triggers `grant_status='archived'` when past. |
+| `AdditionalInformationURL` | `source_url` | — |
+| `CostSharingOrMatchingRequirement` | `eligibility` (append) | If `"Yes"`, append `"Cost sharing or matching required."` to eligibility text |
+| `GrantorContactEmail` | `funders.contact_email` | Via `upsertFunder()` |
+| `LastUpdatedDate` | `last_synced_at` | Parse `MMDDYYYY` → `Date` |
+| `eligible_countries` | `['US']` | Set explicitly — all federal grants are US-only |
+| `eligible_states` | `null` | Federal grants are generally unrestricted by state |
+| `source` | `'grants_gov'` | — |
+| `grant_status` | `'active'` | Set at ingest time; lifecycle job handles expiry/archival |
+| *(all fields)* | `raw_data` | Full record always preserved for re-parsing |
+
+**⚠️ Risk: `CloseDate` is documented as "Forecast only"**
+
+The Grants.gov XML docs mark `CloseDate` as applying to forecast records only. For synopsis records (actual active grant announcements), the application deadline may use a different XML element name. **Must inspect a real `GrantsDBExtractYYYYMMDD.xml` file before shipping the adapter** to confirm the correct element for synopsis deadline dates. If the element differs, the normalizer needs a branch: `forecast record → CloseDate`, `synopsis record → <correct element>`. The `Version` field ("Forecast X" / "Synopsis X") can be used to detect record type.
+
+---
+
+#### FUNDING_ACTIVITY_CODES Lookup
+
+```typescript
+export const FUNDING_ACTIVITY_CODES: Record<string, string> = {
+  ACA: 'Affordable Care Act',
+  AG:  'Agriculture',
+  AR:  'Arts',
+  BC:  'Business and Commerce',
+  CD:  'Community Development',
+  CP:  'Consumer Protection',
+  DPR: 'Disaster Prevention and Relief',
+  ED:  'Education',
+  ELT: 'Employment, Labor and Training',
+  EN:  'Energy',
+  ENV: 'Environment',
+  FN:  'Food and Nutrition',
+  HL:  'Health',
+  HO:  'Housing',
+  HU:  'Humanities',
+  IS:  'Income Security and Social Services',
+  ISS: 'Information and Statistics',
+  LJL: 'Law, Justice and Legal Services',
+  NR:  'Natural Resources',
+  RA:  'Recovery Act',
+  RD:  'Regional Development',
+  ST:  'Science and Technology and Other Research and Development',
+  T:   'Transportation',
+  O:   'Other',
+};
+```
+
+#### ELIGIBLE_APPLICANT_CODES Lookup
+
+```typescript
+export const ELIGIBLE_APPLICANT_CODES: Record<string, string> = {
+  '99': 'Unrestricted',
+  '00': 'State governments',
+  '01': 'County governments',
+  '02': 'City or township governments',
+  '03': 'Special district governments',
+  '04': 'Independent school districts',
+  '05': 'Public/state-controlled institutions of higher education',
+  '06': 'Federally recognized tribal governments',
+  '07': 'Federally recognized tribal organizations',
+  '08': 'Public and Indian housing authorities',
+  '11': 'Native American tribal organizations (non-federally recognized)',
+  '12': 'Nonprofits with 501(c)(3) status',
+  '13': 'Nonprofits without 501(c)(3) status',
+  '20': 'Private institutions of higher education',
+  '21': 'Individuals',
+  '22': 'For-profit organizations (non-small business)',
+  '23': 'Small businesses',
+  '25': 'Other (see eligibility text)',
+};
+```
+
+These maps live in `server/ingest/grantsgov-codes.ts` and are imported by `GrantsGovAdapter.ts`. They are also used by the REST (sync mode) adapter since the `search2` API returns the same coded values.
+
+---
+
+### Geographic Filtering
+
+Grant matching applies a **hard geographic pre-filter** before any AI scoring call, eliminating ineligible grants and saving Gemini API quota:
+
+```typescript
+const eligibleGrants = allGrants.filter(grant => {
+  const stateOk = !grant.eligible_states?.length
+    || grant.eligible_states.includes(org.state_code ?? '');
+  const countryOk = !grant.eligible_countries?.length
+    || grant.eligible_countries.includes(org.country_code ?? 'US');
+  return stateOk && countryOk;
+});
+```
+
+**When `org.state_code` is null:** bypass the state filter entirely and show a Dashboard banner: *"Add your state in Settings to filter grants by location."* Never silently exclude grants because state isn't configured.
+
+**`eligible_countries` null semantics:** `NULL` means no geographic restriction (not US-only). Adapters that serve US-only sources (Grants.gov, CA CKAN) explicitly set `eligible_countries = ['US']`. International foundation adapters leave it `NULL`.
+
 ### Deduplication Strategy
 
 Every grant record has a `source` + `external_id` pair. A **unique partial index** (`WHERE external_id IS NOT NULL`) ensures re-running an adapter never creates duplicates — it upserts instead. Manually-entered grants use `source = 'manual'` with `external_id = NULL`, which is excluded from the unique constraint.
 
+### pipeline_entries Transition (Mock → DB)
+
+When switching Dashboard and Search from `mockGrants` to the real `grants` table, existing `pipeline_entries` rows are orphaned — they reference mock grant IDs that exist nowhere in the DB. **Before enabling the cutover, run:**
+
+```sql
+DELETE FROM pipeline_entries
+WHERE grant_id NOT IN (SELECT id::text FROM grants);
+```
+
+This is safe: the background matching job will re-score from scratch, and the DB starts empty so there is nothing valuable to lose. The `pipeline_entries` table will repopulate automatically as users view their dashboard.
+
 ### Lifecycle Management
 
-A scheduled job (or manually triggered admin action) runs:
+A scheduled job (or manually triggered admin action) runs two sequential steps:
+
 ```sql
+-- Step 1: application window closed → expired
 UPDATE grants SET grant_status = 'expired'
 WHERE deadline < now() AND grant_status = 'active';
+
+-- Step 2: source has fully archived the record → archived
+UPDATE grants SET grant_status = 'archived'
+WHERE archive_date < now() AND grant_status IN ('active', 'expired');
 ```
-All user-facing queries filter on `grant_status = 'active'` so expired grants never appear in search or recommendations.
+
+All user-facing queries filter on `grant_status = 'active'` so expired and archived grants never appear in search or recommendations. The `archive_date` index (`grants_archive_date_idx`) keeps Step 2 fast even at scale.
 
 ### Master Grantmaker List Strategy
 
@@ -469,9 +661,9 @@ Items identified during code review (Feb 2026). Ordered by priority.
 
 ### Code Quality
 
-11. **Extract `<GrantCard>` component.** The grant card UI is copy-pasted across `Dashboard.tsx`, `Search.tsx`, and `SavedGrants.tsx`. This is the highest-priority DRY violation — it will become critical to fix before Sprint 5 when all three components switch from mock data to Supabase queries.
+11. **Extract `<GrantCard>` component.** ✅ *Done Feb 2026.* Shared `<GrantCard>` replaces duplicated card markup in Dashboard, Search, and SavedGrants.
 
-12. **Extract `ScoreBadge` from Dashboard.** The component is defined inside the Dashboard render body and gets re-created every render. Move it out or into the `<GrantCard>` component.
+12. **Extract `ScoreBadge` from Dashboard.** ✅ *Done Feb 2026.* Removed from Dashboard render body; absorbed into `<GrantCard>`.
 
 13. **Extract shared form input styles.** Input/label styling repeated across `Settings.tsx`, `UserProfile.tsx`, and `Onboarding.tsx`. Candidate for a `<FormField>` wrapper component.
 

@@ -45,6 +45,16 @@ begin
   if not exists (select 1 from information_schema.columns where table_name = 'organizations' and column_name = 'custom_avoid_keywords') then
     alter table organizations add column custom_avoid_keywords text[];
   end if;
+  -- Geographic filtering fields — used as pre-filter before AI matching calls.
+  -- state_code: two-letter US state abbreviation (e.g. 'CA', 'ME'). Set by the user in Settings.
+  --   When null, geographic state filtering is bypassed and a dashboard banner prompts the user to fill it in.
+  -- country_code: ISO 3166-1 alpha-2 (e.g. 'US'). Defaults to 'US'. Used for international grant filtering.
+  if not exists (select 1 from information_schema.columns where table_name = 'organizations' and column_name = 'state_code') then
+    alter table organizations add column state_code text;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'organizations' and column_name = 'country_code') then
+    alter table organizations add column country_code text default 'US';
+  end if;
 end $$;
 
 -- Profiles Table (Links Auth Users to Organizations)
@@ -233,6 +243,48 @@ begin
   if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'raw_data') then
     alter table grants add column raw_data jsonb;
   end if;
+  -- CFDA / Assistance Listings Number — federal grants only.
+  -- Null for all non-federal sources. Maps to OpportunityCategory on Grants.gov.
+  if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'cfda_number') then
+    alter table grants add column cfda_number text;
+  end if;
+  -- Geographic eligibility — used as a hard pre-filter before any AI matching call.
+  -- eligible_states: two-letter state codes (e.g. '{CA,NY}'). NULL = no state restriction.
+  -- eligible_countries: ISO country codes (e.g. '{US}'). NULL = no country restriction
+  --   (intentionally not defaulted — adapters set this explicitly per source to avoid
+  --    misclassifying international foundation grants as US-only).
+  if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'eligible_states') then
+    alter table grants add column eligible_states text[];
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'eligible_countries') then
+    alter table grants add column eligible_countries text[];
+  end if;
+  -- Grants.gov-specific date fields (surfaced from XML extract audit).
+  -- posted_date: when the opportunity was posted. Used as the delta-sync cursor
+  --   ("give me everything posted since yesterday") for the daily REST sync.
+  -- archive_date: when the record is fully archived by the source. Distinct from
+  --   deadline: deadline passing → grant_status='expired'; archive_date passing →
+  --   grant_status='archived'. Both transitions handled by the nightly lifecycle job.
+  if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'posted_date') then
+    alter table grants add column posted_date date;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'archive_date') then
+    alter table grants add column archive_date date;
+  end if;
+  -- Funding instrument type — sourced from FundingInstrumentType in Grants.gov XML
+  -- and equivalent fields in other adapters.
+  -- Values: 'grant' | 'cooperative_agreement' | 'procurement_contract' | 'other'
+  -- Allows filtering out procurement contracts, which are rarely relevant to nonprofits.
+  if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'funding_type') then
+    alter table grants add column funding_type text;
+  end if;
+end $$;
+
+-- Drop the CHECK constraint on grants.source so new adapters never require a schema migration.
+-- Allowed values are enforced at compile time via a TypeScript const in server/ingest/sources.ts.
+do $$
+begin
+  alter table grants drop constraint if exists grants_source_check;
 end $$;
 
 -- ============================================================
@@ -554,6 +606,11 @@ create unique index if not exists grants_source_external_id_idx
 
 -- Fast filtering: active grants by deadline (most common query pattern)
 create index if not exists grants_status_deadline_idx on grants(grant_status, deadline);
+
+-- Lifecycle management: supports two-step expiry job
+--   Step 1: deadline < now() AND grant_status = 'active'  → set 'expired'
+--   Step 2: archive_date < now() AND grant_status IN ('active','expired') → set 'archived'
+create index if not exists grants_archive_date_idx on grants(archive_date);
 
 -- Deadline filtering for lifecycle management (expiry job)
 create index if not exists grants_deadline_idx on grants(deadline);
