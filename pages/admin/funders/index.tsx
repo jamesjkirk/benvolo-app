@@ -1,5 +1,5 @@
 import React from 'react';
-import Badge from '../ui/Badge';
+import Badge from '../../../components/ui/Badge';
 
 const AdminFunders: React.FC = () => (
   <div>

@@ -1,42 +1,71 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from './lib/supabase';
 import { Session } from '@supabase/supabase-js';
 import { Toaster, toast } from 'sonner';
 
 // Import types
-import type { OrganizationProfile, UserProfile, OrgMembership, OrgStats, View } from './types';
+import type { OrganizationProfile, UserProfile, OrgMembership, OrgStats } from './types';
 
 // Contexts
-import { AppContext } from './context/AppContext';
-import { OrgContext } from './context/OrgContext';
+import { AppContext, useAppContext } from './context/AppContext';
+import { OrgContext, useOrgContext } from './context/OrgContext';
 
-// Import components
+// Layout / shared components (stay in components/)
 import { Auth } from './components/Auth';
 import Onboarding from './components/Onboarding';
-import Dashboard from './components/Dashboard';
-import Search from './components/Search';
-import Settings from './components/Settings';
-import SavedGrants from './components/SavedGrants';
-import UserProfilePage from './components/UserProfile';
 import Header from './components/Header';
 import Sidebar from './components/Sidebar';
 
-// Org admin components
-import ProjectList from './components/org-admin/ProjectList';
-import TeamManagement from './components/org-admin/TeamManagement';
+// Route-level page components (from pages/)
+import Dashboard from './pages/dashboard';
+import Search from './pages/search';
+import SavedGrants from './pages/saved-grants';
+import Settings from './pages/settings';
+import UserProfilePage from './pages/user-profile';
+import GrantDetailPanel from './pages/grants/GrantDetailPanel';
 
-// Platform admin components
-import AdminLayout from './components/admin/AdminLayout';
-import AdminOrganizations from './components/admin/AdminOrganizations';
-import AdminUsers from './components/admin/AdminUsers';
-import AdminGrants from './components/admin/AdminGrants';
-import AdminFunders from './components/admin/AdminFunders';
-import AdminCompliance from './components/admin/AdminCompliance';
-import AdminIngestion from './components/admin/AdminIngestion';
-import AdminAIConfig from './components/admin/AdminAIConfig';
-import AdminAuditLog from './components/admin/AdminAuditLog';
+// Org admin pages
+import ProjectList from './pages/org/projects';
+import TeamManagement from './pages/org/team';
+
+// Platform admin pages
+import AdminLayout from './pages/admin/layout';
+import AdminOrganizations from './pages/admin/organizations';
+import AdminUsers from './pages/admin/users';
+import AdminGrants from './pages/admin/grants';
+import AdminFunders from './pages/admin/funders';
+import AdminCompliance from './pages/admin/compliance';
+import AdminIngestion from './pages/admin/ingestion';
+import AdminAIConfig from './pages/admin/ai-config';
+import AdminAuditLog from './pages/admin/audit-log';
+
+// ---------------------------------------------------------------------------
+// Route guards — defined at module level so they are stable components.
+// They are always rendered inside AppContext.Provider + OrgContext.Provider.
+// ---------------------------------------------------------------------------
+
+const RequireOrg: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { organizationProfile } = useOrgContext();
+  if (!organizationProfile) return <Navigate to="/dashboard" replace />;
+  return <>{children}</>;
+};
+
+const RequirePlatformAdmin: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { userProfile } = useAppContext();
+  if (userProfile?.platform_role !== 'platform_admin') return <Navigate to="/dashboard" replace />;
+  return <>{children}</>;
+};
+
+// ---------------------------------------------------------------------------
+// App
+// ---------------------------------------------------------------------------
 
 export default function App() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const backgroundLocation = (location.state as { backgroundLocation?: typeof location })?.backgroundLocation;
+
   // State management
   const [session, setSession] = useState<Session | null>(null);
   const [loadingSession, setLoadingSession] = useState(true);
@@ -48,7 +77,6 @@ export default function App() {
   const [organizationProfile, setOrganizationProfile] = useState<OrganizationProfile | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [savedGrantIds, setSavedGrantIds] = useState<string[]>([]);
-  const [currentView, setCurrentView] = useState<View>('dashboard');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [orgMemberRole, setOrgMemberRole] = useState<'admin' | 'editor' | 'viewer' | null>(null);
 
@@ -254,7 +282,7 @@ export default function App() {
       const allOrgIds = userOrgs.map(m => m.organization_id);
       await fetchSavedGrants(allOrgIds);
       toast.info('Viewing all organizations');
-      setCurrentView('dashboard');
+      navigate('/dashboard');
     } else {
       // Drill into specific org
       const membership = userOrgs.find(m => m.organization_id === orgId);
@@ -273,9 +301,9 @@ export default function App() {
       await fetchSavedGrants([orgId]);
       const orgName = userOrgs.find(m => m.organization_id === orgId)?.organizations?.name ?? 'Organization';
       toast.success(`Viewing ${orgName}`);
-      setCurrentView('dashboard');
+      navigate('/dashboard');
     }
-  }, [userOrgs, organizationProfile?.id, fetchSavedGrants]);
+  }, [userOrgs, organizationProfile?.id, fetchSavedGrants, navigate]);
 
   const handleSaveProfile = async (profile: OrganizationProfile) => {
     if (!organizationProfile?.id) return;
@@ -301,20 +329,20 @@ export default function App() {
   };
 
   const handleSaveUserProfile = async (profile: UserProfile) => {
-      if (!userProfile?.id) return;
-      const loadingToast = toast.loading("Saving user details...");
-      const { error } = await supabase
-          .from('profiles')
-          .update({ full_name: profile.full_name, email: profile.email })
-          .eq('id', userProfile.id);
+    if (!userProfile?.id) return;
+    const loadingToast = toast.loading("Saving user details...");
+    const { error } = await supabase
+      .from('profiles')
+      .update({ full_name: profile.full_name, email: profile.email })
+      .eq('id', userProfile.id);
 
-      toast.dismiss(loadingToast);
-      if (error) {
-          toast.error(error.message);
-      } else {
-          setUserProfile(profile);
-          toast.success("User profile updated!");
-      }
+    toast.dismiss(loadingToast);
+    if (error) {
+      toast.error(error.message);
+    } else {
+      setUserProfile(profile);
+      toast.success("User profile updated!");
+    }
   };
 
   const handleToggleSaveGrant = async (grantId: string) => {
@@ -361,77 +389,10 @@ export default function App() {
     }
   };
 
-  // Guard effect: correct unauthorized/impossible currentView state after render.
-  // Moving these setCurrentView calls out of renderContent prevents state mutations
-  // during render, which React warns about and can cause infinite render loops.
-  const orgScopedViews: View[] = ['search', 'saved-grants', 'settings', 'org-projects', 'org-team'];
-  useEffect(() => {
-    if (!userProfile) return;
-    if (currentView.startsWith('admin-') && userProfile.platform_role !== 'platform_admin') {
-      setCurrentView('dashboard');
-    }
-  }, [currentView, userProfile]);
-
-  useEffect(() => {
-    if (!organizationProfile && orgScopedViews.includes(currentView)) {
-      setCurrentView('dashboard');
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentView, organizationProfile]);
-
-  const renderContent = () => {
-    if (!userProfile) return null;
-
-    // On the render cycle where the guard effects above fire, fall back to
-    // Dashboard while the state update propagates — avoids a null/blank frame.
-    if (currentView.startsWith('admin-') && userProfile.platform_role !== 'platform_admin') {
-      return null;
-    }
-    if (orgScopedViews.includes(currentView) && !organizationProfile) {
-      return null;
-    }
-
-    switch (currentView) {
-      // Core user views
-      case 'dashboard':
-        return <Dashboard />;
-      case 'search':
-        return <Search />;
-      case 'saved-grants':
-        return <SavedGrants />;
-      case 'settings':
-        return <Settings />;
-      case 'user-profile':
-        return <UserProfilePage />;
-
-      // Org admin views
-      case 'org-projects':
-        return <ProjectList organizationId={organizationProfile!.id!} userRole={orgMemberRole} userId={session?.user?.id ?? ''} />;
-      case 'org-team':
-        return <TeamManagement organizationId={organizationProfile!.id!} currentUserRole={orgMemberRole} currentUserId={session?.user?.id ?? ''} />;
-
-      // Platform admin views (stubs wrapped in AdminLayout)
-      case 'admin-organizations':
-        return <AdminLayout><AdminOrganizations /></AdminLayout>;
-      case 'admin-users':
-        return <AdminLayout><AdminUsers currentUserId={session?.user?.id ?? ''} /></AdminLayout>;
-      case 'admin-grants':
-        return <AdminLayout><AdminGrants /></AdminLayout>;
-      case 'admin-funders':
-        return <AdminLayout><AdminFunders /></AdminLayout>;
-      case 'admin-compliance':
-        return <AdminLayout><AdminCompliance /></AdminLayout>;
-      case 'admin-ingestion':
-        return <AdminLayout><AdminIngestion /></AdminLayout>;
-      case 'admin-ai-config':
-        return <AdminLayout><AdminAIConfig currentUserId={session?.user?.id ?? ''} /></AdminLayout>;
-      case 'admin-audit-log':
-        return <AdminLayout><AdminAuditLog /></AdminLayout>;
-
-      default:
-        return <Dashboard />;
-    }
-  };
+  // ---------------------------------------------------------------------------
+  // Pre-provider early returns (auth / loading / onboarding)
+  // These render BEFORE the context providers, so they don't need contexts.
+  // ---------------------------------------------------------------------------
 
   if (loadingSession) {
     return (
@@ -449,25 +410,25 @@ export default function App() {
 
   if (!session) {
     return (
-        <>
-            <Toaster richColors position="top-right" duration={5000} />
-            <Auth />
-        </>
+      <>
+        <Toaster richColors position="top-right" duration={5000} />
+        <Auth />
+      </>
     );
   }
 
   if (loadingData) {
-     return (
-       <div className="h-screen w-full flex items-center justify-center text-slate-500">
-         <div className="text-center">
-           <svg className="animate-spin h-8 w-8 text-primary mx-auto mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-           </svg>
-           Loading your workspace...
-         </div>
-       </div>
-     );
+    return (
+      <div className="h-screen w-full flex items-center justify-center text-slate-500">
+        <div className="text-center">
+          <svg className="animate-spin h-8 w-8 text-primary mx-auto mb-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+          </svg>
+          Loading your workspace...
+        </div>
+      </div>
+    );
   }
 
   // No org memberships after data load = brand new user who hasn't onboarded yet.
@@ -477,10 +438,10 @@ export default function App() {
   // would incorrectly send them to onboarding.
   if (!userOrgs.length) {
     return (
-        <>
-            <Toaster richColors position="top-right" duration={5000} />
-            <Onboarding userId={session.user.id} onComplete={fetchData} />
-        </>
+      <>
+        <Toaster richColors position="top-right" duration={5000} />
+        <Onboarding userId={session.user.id} onComplete={fetchData} />
+      </>
     );
   }
 
@@ -492,12 +453,14 @@ export default function App() {
     );
   }
 
+  // ---------------------------------------------------------------------------
+  // Context values
+  // ---------------------------------------------------------------------------
+
   const appContextValue = {
     session,
     userProfile,
     handleSaveUserProfile,
-    currentView,
-    setCurrentView,
     isSidebarOpen,
     setIsSidebarOpen,
     loadingData,
@@ -513,9 +476,13 @@ export default function App() {
     savedCountByOrg,
     orgStatsMap,
     handleSetActiveOrg,
-    handleToggleSaveGrant: handleToggleSaveGrant,
+    handleToggleSaveGrant,
     handleSaveProfile,
   };
+
+  // ---------------------------------------------------------------------------
+  // Main layout + routes
+  // ---------------------------------------------------------------------------
 
   return (
     <AppContext.Provider value={appContextValue}>
@@ -529,7 +496,42 @@ export default function App() {
               onClose={() => setIsSidebarOpen(false)}
             />
             <main className="flex-1 overflow-y-auto">
-              {renderContent()}
+              {/* Primary routes — background location keeps list page rendered when panel is open */}
+              <Routes location={backgroundLocation || location}>
+                <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/profile" element={<UserProfilePage />} />
+
+                {/* Org-scoped routes — redirect to /dashboard if no active org */}
+                <Route path="/search" element={<RequireOrg><Search /></RequireOrg>} />
+                <Route path="/saved" element={<RequireOrg><SavedGrants /></RequireOrg>} />
+                <Route path="/settings" element={<RequireOrg><Settings /></RequireOrg>} />
+                <Route path="/org/projects" element={<RequireOrg><ProjectList /></RequireOrg>} />
+                <Route path="/org/team" element={<RequireOrg><TeamManagement /></RequireOrg>} />
+
+                {/* Platform admin — nested layout route */}
+                <Route path="/admin" element={<RequirePlatformAdmin><AdminLayout /></RequirePlatformAdmin>}>
+                  <Route index element={<Navigate to="/admin/organizations" replace />} />
+                  <Route path="organizations" element={<AdminOrganizations />} />
+                  <Route path="users" element={<AdminUsers />} />
+                  <Route path="grants" element={<AdminGrants />} />
+                  <Route path="funders" element={<AdminFunders />} />
+                  <Route path="compliance" element={<AdminCompliance />} />
+                  <Route path="ingestion" element={<AdminIngestion />} />
+                  <Route path="ai-config" element={<AdminAIConfig />} />
+                  <Route path="audit-log" element={<AdminAuditLog />} />
+                </Route>
+
+                {/* Catch-all → dashboard */}
+                <Route path="*" element={<Navigate to="/dashboard" replace />} />
+              </Routes>
+
+              {/* Grant detail panel — rendered as an overlay on top of the current list page */}
+              {backgroundLocation && (
+                <Routes>
+                  <Route path="/grants/:grantId" element={<GrantDetailPanel />} />
+                </Routes>
+              )}
             </main>
           </div>
         </div>

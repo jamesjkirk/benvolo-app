@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import type { Project } from '../../types';
-import { PROJECT_STATUS_OPTIONS, baseInputStyles } from '../../data/constants';
-import FormRow from '../ui/FormRow';
-import { XIcon } from '../icons';
+import type { Project } from '../../../types';
+import { PROJECT_STATUS_OPTIONS, baseInputStyles } from '../../../data/constants';
+import FormRow from '../../../components/ui/FormRow';
+import { XIcon } from '../../../components/icons';
 
 interface ProjectFormProps {
   project?: Project;          // undefined = create, defined = edit

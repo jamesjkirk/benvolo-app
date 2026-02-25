@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import type { OrganizationProfile } from '../types';
-import { FEDERAL_COMPLIANCE_LIST_2025 } from '../data/complianceList';
-import { XIcon } from './icons';
-import { ORG_TYPE_OPTIONS, baseInputStyles as sharedInputStyles } from '../data/constants';
-import FormRow from './ui/FormRow';
-import { useOrgContext } from '../context/OrgContext';
+import type { OrganizationProfile } from '../../types';
+import { FEDERAL_COMPLIANCE_LIST_2025 } from '../../data/complianceList';
+import { XIcon } from '../../components/icons';
+import { ORG_TYPE_OPTIONS, baseInputStyles as sharedInputStyles } from '../../data/constants';
+import FormRow from '../../components/ui/FormRow';
+import { useOrgContext } from '../../context/OrgContext';
 
 const Settings: React.FC = () => {
   const { organizationProfile: initialProfile, handleSaveProfile: onSave } = useOrgContext();

@@ -243,6 +243,11 @@ export interface IngestionLog {
 // Views / Routing
 // ============================================================
 
+/**
+ * @deprecated — navigation is now handled by React Router URL paths.
+ * This type is kept temporarily so TypeScript doesn't break any files that
+ * haven't been updated yet. Remove once no references remain.
+ */
 export type View =
   // Core user views
   | 'dashboard'

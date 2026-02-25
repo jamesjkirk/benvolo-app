@@ -1,16 +1,30 @@
-import React, { useState, useEffect } from 'react';
-import { mockGrants } from '../data/mockGrants';
-import { SearchIcon } from './icons';
-import GrantCard from './GrantCard';
-import { useOrgContext } from '../context/OrgContext';
-import { supabase } from '../lib/supabase';
+import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { mockGrants } from '../../data/mockGrants';
+import { SearchIcon } from '../../components/icons';
+import GrantCard from '../../components/GrantCard';
+import { useOrgContext } from '../../context/OrgContext';
+import { supabase } from '../../lib/supabase';
 
 const Search: React.FC = () => {
   const { savedGrantIds, handleToggleSaveGrant: onToggleSave, activeOrgId } = useOrgContext();
-  const [searchTerm, setSearchTerm] = useState('');
-  const [category, setCategory] = useState('all');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const searchTerm = searchParams.get('q') ?? '';
+  const category = searchParams.get('category') ?? 'all';
+
   // grant_id → match_score for the active org; populated from pipeline_entries cache
   const [scoresMap, setScoresMap] = useState<Map<string, number>>(new Map());
+
+  const updateParams = (updates: Record<string, string>) => {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      Object.entries(updates).forEach(([k, v]) => {
+        if (v && v !== 'all') next.set(k, v);
+        else next.delete(k);
+      });
+      return next;
+    }, { replace: true });
+  };
 
   // ─── Load cached scores + subscribe to Realtime updates ───────────────────
   // Mirrors the pattern in Dashboard so scores stay in sync with the background
@@ -77,7 +91,7 @@ const Search: React.FC = () => {
               type="text"
               placeholder="Search by keyword, title..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => updateParams({ q: e.target.value })}
               className="w-full pl-10 pr-4 py-2 bg-slate-50 text-slate-900 border border-slate-300 rounded-md focus:ring-2 focus:ring-secondary focus:border-secondary transition placeholder-slate-500"
               aria-label="Search grants"
             />
@@ -86,7 +100,7 @@ const Search: React.FC = () => {
           <div>
             <select
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              onChange={(e) => updateParams({ category: e.target.value })}
               className="w-full px-4 py-2 bg-slate-50 text-slate-900 border border-slate-300 rounded-md focus:ring-2 focus:ring-secondary focus:border-secondary transition appearance-none"
               aria-label="Filter by category"
               style={{ backgroundImage: `url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e")`, backgroundPosition: 'right 0.5rem center', backgroundRepeat: 'no-repeat', backgroundSize: '1.5em 1.5em', paddingRight: '2.5rem' }}

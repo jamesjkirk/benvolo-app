@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { mockGrants } from '../data/mockGrants';
-import { BookmarkIcon } from './icons';
-import GrantCard from './GrantCard';
-import { useOrgContext } from '../context/OrgContext';
-import { supabase } from '../lib/supabase';
+import { mockGrants } from '../../data/mockGrants';
+import { BookmarkIcon } from '../../components/icons';
+import GrantCard from '../../components/GrantCard';
+import { useOrgContext } from '../../context/OrgContext';
+import { supabase } from '../../lib/supabase';
 
 const SavedGrants: React.FC = () => {
   const { savedGrantIds, handleToggleSaveGrant: onToggleSave, activeOrgId } = useOrgContext();

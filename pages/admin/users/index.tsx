@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { supabase } from '../../lib/supabase';
+import { supabase } from '../../../lib/supabase';
 import { toast } from 'sonner';
-import type { UserProfile } from '../../types';
-import { baseInputStyles } from '../../data/constants';
-import Badge from '../ui/Badge';
-import ScrollTable from '../ui/ScrollTable';
-import ConfirmModal from '../ui/ConfirmModal';
-import { XIcon, ShieldIcon, TrashIcon } from '../icons';
+import type { UserProfile } from '../../../types';
+import { baseInputStyles } from '../../../data/constants';
+import Badge from '../../../components/ui/Badge';
+import ScrollTable from '../../../components/ui/ScrollTable';
+import ConfirmModal from '../../../components/ui/ConfirmModal';
+import { XIcon, ShieldIcon, TrashIcon } from '../../../components/icons';
+import { useAppContext } from '../../../context/AppContext';
 
 // ─── Auth helper (mirrors geminiService pattern) ──────────────────────────────
 
@@ -357,11 +358,10 @@ const UserDetail: React.FC<UserDetailProps> = ({ user, currentUserId, onClose, o
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
-interface AdminUsersProps {
-  currentUserId: string;
-}
+const AdminUsers: React.FC = () => {
+  const { session } = useAppContext();
+  const currentUserId = session?.user?.id ?? '';
 
-const AdminUsers: React.FC<AdminUsersProps> = ({ currentUserId }) => {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');

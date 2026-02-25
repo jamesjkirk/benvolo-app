@@ -1,13 +1,11 @@
 import { createContext, useContext } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import type { UserProfile, View } from '../types';
+import type { UserProfile } from '../types';
 
 export interface AppContextValue {
   session: Session | null;
   userProfile: UserProfile | null;
   handleSaveUserProfile: (profile: UserProfile) => Promise<void>;
-  currentView: View;
-  setCurrentView: (view: View) => void;
   isSidebarOpen: boolean;
   setIsSidebarOpen: (open: boolean) => void;
   loadingData: boolean;

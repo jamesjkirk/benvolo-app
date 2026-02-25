@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import type { UserProfile } from '../types';
-import { UserIcon } from './icons';
-import { useAppContext } from '../context/AppContext';
+import type { UserProfile } from '../../types';
+import { UserIcon } from '../../components/icons';
+import { useAppContext } from '../../context/AppContext';
 
-const UserProfile: React.FC = () => {
+const UserProfilePage: React.FC = () => {
   const { userProfile: initialProfile, handleSaveUserProfile: onSave } = useAppContext();
   const [profile, setProfile] = useState<UserProfile>(initialProfile!);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -75,8 +75,8 @@ const UserProfile: React.FC = () => {
                         <label className="block text-sm font-medium text-slate-700 mb-1">New Password</label>
                         <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className={baseInputStyles} />
                     </div>
-                    <button 
-                        type="button" 
+                    <button
+                        type="button"
                         onClick={() => { setCurrentPassword(''); setNewPassword(''); alert('Password updated (Simulated)'); }}
                         className="w-full px-4 py-2 bg-white border border-slate-300 text-slate-700 font-medium rounded-lg hover:bg-slate-50 transition-colors"
                     >
@@ -98,4 +98,4 @@ const UserProfile: React.FC = () => {
   );
 };
 
-export default UserProfile;
+export default UserProfilePage;

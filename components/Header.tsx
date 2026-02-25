@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import type { View } from '../types';
 import { BenvoloLogo, SettingsIcon, ChevronDownIcon, MenuIcon, UserIcon, ShieldIcon } from './icons';
 import { useAppContext } from '../context/AppContext';
 
@@ -9,7 +9,8 @@ interface HeaderProps {
 }
 
 const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
-  const { userProfile, setCurrentView } = useAppContext();
+  const { userProfile } = useAppContext();
+  const navigate = useNavigate();
   const platformRole = userProfile?.platform_role;
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -24,10 +25,10 @@ const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const handleNavClick = (view: View) => {
-    setCurrentView(view);
+  const handleNavClick = (path: string) => {
+    navigate(path);
     setDropdownOpen(false);
-  }
+  };
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();
@@ -86,7 +87,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
                     <p className="text-sm font-semibold text-slate-900 truncate">{userProfile?.email || 'user@example.com'}</p>
                   </div>
                   <button
-                    onClick={() => handleNavClick('user-profile')}
+                    onClick={() => handleNavClick('/profile')}
                     className="w-full text-left flex items-center px-4 py-2 text-sm text-slate-700 hover:bg-slate-100 transition-colors"
                     role="menuitem"
                   >
@@ -94,7 +95,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
                     User Profile
                   </button>
                   <button
-                    onClick={() => handleNavClick('settings')}
+                    onClick={() => handleNavClick('/settings')}
                     className="w-full text-left flex items-center px-4 py-2 text-sm text-slate-700 hover:bg-slate-100 transition-colors"
                     role="menuitem"
                   >
@@ -105,7 +106,7 @@ const Header: React.FC<HeaderProps> = ({ onMenuToggle }) => {
                   {/* Platform admin link */}
                   {isPlatformAdmin && (
                     <button
-                      onClick={() => handleNavClick('admin-organizations')}
+                      onClick={() => handleNavClick('/admin/organizations')}
                       className="w-full text-left flex items-center px-4 py-2 text-sm text-violet-700 hover:bg-violet-50 transition-colors"
                       role="menuitem"
                     >

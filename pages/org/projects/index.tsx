@@ -1,18 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { supabase } from '../../lib/supabase';
+import { supabase } from '../../../lib/supabase';
 import { toast } from 'sonner';
-import type { Project } from '../../types';
-import Badge from '../ui/Badge';
-import ConfirmModal from '../ui/ConfirmModal';
-import ScrollTable from '../ui/ScrollTable';
+import type { Project } from '../../../types';
+import Badge from '../../../components/ui/Badge';
+import ConfirmModal from '../../../components/ui/ConfirmModal';
+import ScrollTable from '../../../components/ui/ScrollTable';
 import ProjectForm from './ProjectForm';
-import { PlusIcon, PencilIcon, TrashIcon } from '../icons';
-
-interface ProjectListProps {
-  organizationId: string;
-  userRole: 'admin' | 'editor' | 'viewer' | null;
-  userId: string;
-}
+import { PlusIcon, PencilIcon, TrashIcon } from '../../../components/icons';
+import { useOrgContext } from '../../../context/OrgContext';
+import { useAppContext } from '../../../context/AppContext';
 
 const statusVariant = (status: string) => {
   switch (status) {
@@ -23,7 +19,12 @@ const statusVariant = (status: string) => {
   }
 };
 
-const ProjectList: React.FC<ProjectListProps> = ({ organizationId, userRole, userId }) => {
+const ProjectList: React.FC = () => {
+  const { organizationProfile, orgMemberRole } = useOrgContext();
+  const { session } = useAppContext();
+  const organizationId = organizationProfile!.id!;
+  const userRole = orgMemberRole;
+  const userId = session?.user?.id ?? '';
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
 

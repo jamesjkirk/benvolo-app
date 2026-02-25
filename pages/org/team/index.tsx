@@ -1,18 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { supabase } from '../../lib/supabase';
+import { supabase } from '../../../lib/supabase';
 import { toast } from 'sonner';
-import type { OrganizationMember } from '../../types';
-import { ORG_MEMBER_ROLES, baseInputStyles } from '../../data/constants';
-import Badge from '../ui/Badge';
-import ConfirmModal from '../ui/ConfirmModal';
-import ScrollTable from '../ui/ScrollTable';
-import { PlusIcon, TrashIcon } from '../icons';
-
-interface TeamManagementProps {
-  organizationId: string;
-  currentUserRole: 'admin' | 'editor' | 'viewer' | null;
-  currentUserId: string;
-}
+import type { OrganizationMember } from '../../../types';
+import { ORG_MEMBER_ROLES, baseInputStyles } from '../../../data/constants';
+import Badge from '../../../components/ui/Badge';
+import ConfirmModal from '../../../components/ui/ConfirmModal';
+import ScrollTable from '../../../components/ui/ScrollTable';
+import { PlusIcon, TrashIcon } from '../../../components/icons';
+import { useOrgContext } from '../../../context/OrgContext';
+import { useAppContext } from '../../../context/AppContext';
 
 const roleVariant = (role: string) => {
   switch (role) {
@@ -23,7 +19,12 @@ const roleVariant = (role: string) => {
   }
 };
 
-const TeamManagement: React.FC<TeamManagementProps> = ({ organizationId, currentUserRole, currentUserId }) => {
+const TeamManagement: React.FC = () => {
+  const { organizationProfile, orgMemberRole } = useOrgContext();
+  const { session } = useAppContext();
+  const organizationId = organizationProfile!.id!;
+  const currentUserRole = orgMemberRole;
+  const currentUserId = session?.user?.id ?? '';
   const [members, setMembers] = useState<OrganizationMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [removingMember, setRemovingMember] = useState<OrganizationMember | null>(null);

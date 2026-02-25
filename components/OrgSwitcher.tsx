@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
-import type { OrgMembership, View } from '../types';
+import { useNavigate } from 'react-router-dom';
+import type { OrgMembership } from '../types';
 import { toast } from 'sonner';
 
 // Chevron icon
@@ -75,7 +76,6 @@ interface OrgSwitcherProps {
   activeOrgId: string | null;
   onSelect: (orgId: string | null) => void;
   platformRole?: 'user' | 'platform_admin';
-  setCurrentView: (view: View) => void;
 }
 
 const OrgSwitcher: React.FC<OrgSwitcherProps> = ({
@@ -83,8 +83,8 @@ const OrgSwitcher: React.FC<OrgSwitcherProps> = ({
   activeOrgId,
   onSelect,
   platformRole,
-  setCurrentView,
 }) => {
+  const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -190,7 +190,7 @@ const OrgSwitcher: React.FC<OrgSwitcherProps> = ({
               <button
                 onClick={() => {
                   setIsOpen(false);
-                  setCurrentView('admin-organizations');
+                  navigate('/admin/organizations');
                 }}
                 className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-slate-50 transition-colors text-violet-600"
               >

@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { supabase } from '../../lib/supabase';
+import { supabase } from '../../../lib/supabase';
 import { toast } from 'sonner';
-import type { OrganizationProfile, OrganizationMember } from '../../types';
-import { ORG_TYPE_OPTIONS, ORG_MEMBER_ROLES, baseInputStyles } from '../../data/constants';
-import Badge from '../ui/Badge';
-import ScrollTable from '../ui/ScrollTable';
-import ConfirmModal from '../ui/ConfirmModal';
-import { PlusIcon, PencilIcon, TrashIcon, XIcon } from '../icons';
+import type { OrganizationProfile, OrganizationMember } from '../../../types';
+import { ORG_TYPE_OPTIONS, ORG_MEMBER_ROLES, baseInputStyles } from '../../../data/constants';
+import Badge from '../../../components/ui/Badge';
+import ScrollTable from '../../../components/ui/ScrollTable';
+import ConfirmModal from '../../../components/ui/ConfirmModal';
+import { PlusIcon, PencilIcon, TrashIcon, XIcon } from '../../../components/icons';
 
 // Auth header helper — mirrors AdminUsers pattern.
 // Org member mutations go through the Express admin API (service role) so they

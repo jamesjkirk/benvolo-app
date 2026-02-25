@@ -1,5 +1,5 @@
 import React from 'react';
-import type { View } from '../types';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   DashboardIcon, SearchIcon, BookmarkIcon, SettingsIcon, XIcon,
   FolderIcon, UsersIcon, OfficeBuildingIcon, ShieldIcon,
@@ -14,7 +14,7 @@ interface SidebarProps {
   onClose: () => void;
 }
 
-const NavLink: React.FC<{
+const SidebarNavLink: React.FC<{
   icon: React.ReactNode;
   label: string;
   isActive: boolean;
@@ -42,42 +42,47 @@ const SectionLabel: React.FC<{ label: string }> = ({ label }) => (
 );
 
 const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
-  const { currentView, setCurrentView, userProfile } = useAppContext();
+  const { userProfile } = useAppContext();
   const { userOrgs, activeOrgId, orgMemberRole, handleSetActiveOrg: onSetActiveOrg } = useOrgContext();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
   const platformRole = userProfile?.platform_role ?? 'user';
 
-  const handleNavClick = (view: View) => {
-    setCurrentView(view);
+  const handleNavClick = (path: string) => {
+    navigate(path);
     onClose(); // Close sidebar on mobile after navigation
   };
+
+  const isActive = (path: string) =>
+    pathname === path || pathname.startsWith(path + '/');
 
   // Only show org-scoped nav when drilled into an org
   const isOrgScoped = activeOrgId !== null;
 
   // --- Org-scoped core nav items (only visible when drilled into an org) ---
-  const orgScopedItems: { view: View; label: string; icon: React.ReactNode }[] = [
-    { view: 'search', label: 'Search Grants', icon: <SearchIcon className="w-5 h-5" /> },
-    { view: 'saved-grants', label: 'Saved Grants', icon: <BookmarkIcon className="w-5 h-5" /> },
-    { view: 'settings', label: 'Organization Profile', icon: <SettingsIcon className="w-5 h-5" /> },
+  const orgScopedItems: { path: string; label: string; icon: React.ReactNode }[] = [
+    { path: '/search', label: 'Search Grants', icon: <SearchIcon className="w-5 h-5" /> },
+    { path: '/saved', label: 'Saved Grants', icon: <BookmarkIcon className="w-5 h-5" /> },
+    { path: '/settings', label: 'Organization Profile', icon: <SettingsIcon className="w-5 h-5" /> },
   ];
 
   // --- Org management items (admin + editor, org-scoped only) ---
   const showOrgManagement = isOrgScoped && (orgMemberRole === 'admin' || orgMemberRole === 'editor');
-  const orgItems: { view: View; label: string; icon: React.ReactNode; adminOnly?: boolean }[] = [
-    { view: 'org-projects', label: 'Projects', icon: <FolderIcon className="w-5 h-5" /> },
-    { view: 'org-team', label: 'Team Members', icon: <UsersIcon className="w-5 h-5" />, adminOnly: true },
+  const orgItems: { path: string; label: string; icon: React.ReactNode; adminOnly?: boolean }[] = [
+    { path: '/org/projects', label: 'Projects', icon: <FolderIcon className="w-5 h-5" /> },
+    { path: '/org/team', label: 'Team Members', icon: <UsersIcon className="w-5 h-5" />, adminOnly: true },
   ];
 
   // --- Platform admin items (always visible regardless of org context) ---
   const showAdminPanel = platformRole === 'platform_admin';
-  const adminItems: { view: View; label: string; icon: React.ReactNode }[] = [
-    { view: 'admin-organizations', label: 'Organizations', icon: <OfficeBuildingIcon className="w-5 h-5" /> },
-    { view: 'admin-users', label: 'Users', icon: <UsersIcon className="w-5 h-5" /> },
-    { view: 'admin-grants', label: 'Grants', icon: <SearchIcon className="w-5 h-5" /> },
-    { view: 'admin-funders', label: 'Funders', icon: <OfficeBuildingIcon className="w-5 h-5" /> },
-    { view: 'admin-compliance', label: 'Compliance', icon: <ShieldIcon className="w-5 h-5" /> },
-    { view: 'admin-ingestion', label: 'Ingestion', icon: <DatabaseIcon className="w-5 h-5" /> },
-    { view: 'admin-audit-log', label: 'Audit Log', icon: <ClipboardListIcon className="w-5 h-5" /> },
+  const adminItems: { path: string; label: string; icon: React.ReactNode }[] = [
+    { path: '/admin/organizations', label: 'Organizations', icon: <OfficeBuildingIcon className="w-5 h-5" /> },
+    { path: '/admin/users', label: 'Users', icon: <UsersIcon className="w-5 h-5" /> },
+    { path: '/admin/grants', label: 'Grants', icon: <SearchIcon className="w-5 h-5" /> },
+    { path: '/admin/funders', label: 'Funders', icon: <OfficeBuildingIcon className="w-5 h-5" /> },
+    { path: '/admin/compliance', label: 'Compliance', icon: <ShieldIcon className="w-5 h-5" /> },
+    { path: '/admin/ingestion', label: 'Ingestion', icon: <DatabaseIcon className="w-5 h-5" /> },
+    { path: '/admin/audit-log', label: 'Audit Log', icon: <ClipboardListIcon className="w-5 h-5" /> },
   ];
 
   return (
@@ -114,30 +119,29 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             onClose();
           }}
           platformRole={platformRole}
-          setCurrentView={setCurrentView}
         />
 
         <div className="h-px bg-slate-100 mx-3" />
 
         <nav className="flex-1 p-4 space-y-0.5 overflow-y-auto">
           {/* Dashboard — always visible */}
-          <NavLink
+          <SidebarNavLink
             icon={<DashboardIcon className="w-5 h-5" />}
             label="Dashboard"
-            isActive={currentView === 'dashboard'}
-            onClick={() => handleNavClick('dashboard')}
+            isActive={isActive('/dashboard')}
+            onClick={() => handleNavClick('/dashboard')}
           />
 
           {/* Org-scoped items — only visible when drilled into an org */}
           {isOrgScoped && (
             <>
               {orgScopedItems.map(item => (
-                <NavLink
-                  key={item.view}
+                <SidebarNavLink
+                  key={item.path}
                   icon={item.icon}
                   label={item.label}
-                  isActive={currentView === item.view}
-                  onClick={() => handleNavClick(item.view)}
+                  isActive={isActive(item.path)}
+                  onClick={() => handleNavClick(item.path)}
                 />
               ))}
             </>
@@ -150,12 +154,12 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               {orgItems
                 .filter(item => !item.adminOnly || orgMemberRole === 'admin')
                 .map(item => (
-                  <NavLink
-                    key={item.view}
+                  <SidebarNavLink
+                    key={item.path}
                     icon={item.icon}
                     label={item.label}
-                    isActive={currentView === item.view}
-                    onClick={() => handleNavClick(item.view)}
+                    isActive={isActive(item.path)}
+                    onClick={() => handleNavClick(item.path)}
                   />
                 ))}
             </>
@@ -166,12 +170,12 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             <>
               <SectionLabel label="Admin Panel" />
               {adminItems.map(item => (
-                <NavLink
-                  key={item.view}
+                <SidebarNavLink
+                  key={item.path}
                   icon={item.icon}
                   label={item.label}
-                  isActive={currentView === item.view}
-                  onClick={() => handleNavClick(item.view)}
+                  isActive={isActive(item.path)}
+                  onClick={() => handleNavClick(item.path)}
                 />
               ))}
             </>

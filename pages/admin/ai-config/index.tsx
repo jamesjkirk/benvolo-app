@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { supabase } from '../../lib/supabase';
+import { supabase } from '../../../lib/supabase';
 import { toast } from 'sonner';
-import { baseInputStyles } from '../../data/constants';
+import { baseInputStyles } from '../../../data/constants';
+import { useAppContext } from '../../../context/AppContext';
 
 // ─── Default prompts (fall back to these if DB row doesn't exist yet) ─────────
 
@@ -65,11 +66,10 @@ interface AIConfigRow {
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
-interface AdminAIConfigProps {
-  currentUserId: string;
-}
+const AdminAIConfig: React.FC = () => {
+  const { session } = useAppContext();
+  const currentUserId = session?.user?.id ?? '';
 
-const AdminAIConfig: React.FC<AdminAIConfigProps> = ({ currentUserId }) => {
   const [configs, setConfigs] = useState<Record<string, AIConfigRow>>({});
   const [loading, setLoading] = useState(true);
   const [activeKey, setActiveKey] = useState<string>(Object.keys(DEFAULT_PROMPTS)[0]);
