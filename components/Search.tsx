@@ -1,14 +1,60 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { mockGrants } from '../data/mockGrants';
 import { SearchIcon } from './icons';
 import GrantCard from './GrantCard';
 import { useOrgContext } from '../context/OrgContext';
+import { supabase } from '../lib/supabase';
 
 const Search: React.FC = () => {
   const { savedGrantIds, handleToggleSaveGrant: onToggleSave, activeOrgId } = useOrgContext();
   const [searchTerm, setSearchTerm] = useState('');
   const [category, setCategory] = useState('all');
-  
+  // grant_id → match_score for the active org; populated from pipeline_entries cache
+  const [scoresMap, setScoresMap] = useState<Map<string, number>>(new Map());
+
+  // ─── Load cached scores + subscribe to Realtime updates ───────────────────
+  // Mirrors the pattern in Dashboard so scores stay in sync with the background
+  // matching job. When a new score arrives via Realtime the badge flips from
+  // "Match Pending" → the actual percentage without a page refresh.
+  useEffect(() => {
+    if (!activeOrgId) {
+      setScoresMap(new Map());
+      return;
+    }
+
+    // Initial load: fetch all valid cached scores for this org
+    supabase
+      .from('pipeline_entries')
+      .select('grant_id, match_score, match_reasoning')
+      .eq('organization_id', activeOrgId)
+      .not('match_score', 'is', null)
+      .then(({ data }) => {
+        if (data) {
+          const map = new Map(
+            data
+              .filter(r => r.match_reasoning !== 'AI analysis unavailable.')
+              .map(r => [r.grant_id, r.match_score as number])
+          );
+          setScoresMap(map);
+        }
+      });
+
+    // Live updates: apply each new score as it arrives from the background job
+    const handleScore = (payload: any) => {
+      const row = payload.new;
+      if (!row?.grant_id || row.match_score === null || row.match_reasoning === 'AI analysis unavailable.') return;
+      setScoresMap(prev => new Map(prev).set(row.grant_id, row.match_score));
+    };
+
+    const channel = supabase
+      .channel(`pipeline-search-${activeOrgId}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'pipeline_entries', filter: `organization_id=eq.${activeOrgId}` }, handleScore)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'pipeline_entries', filter: `organization_id=eq.${activeOrgId}` }, handleScore)
+      .subscribe();
+
+    return () => { supabase.removeChannel(channel); };
+  }, [activeOrgId]);
+
   const categories = ['all', ...Array.from(new Set(mockGrants.map(g => g.category)))];
 
   const filteredGrants = mockGrants.filter(grant => {
@@ -50,18 +96,22 @@ const Search: React.FC = () => {
           </div>
         </div>
       </div>
-      
+
       <div className="space-y-4">
-        {filteredGrants.map(grant => (
-          <GrantCard
-            key={grant.id}
-            grant={grant}
-            isSaved={savedGrantIds.includes(grant.id)}
-            onToggleSave={() => onToggleSave(grant.id)}
-            showCategory
-            matchPending={!!activeOrgId}
-          />
-        ))}
+        {filteredGrants.map(grant => {
+          const score = scoresMap.get(grant.id);
+          return (
+            <GrantCard
+              key={grant.id}
+              grant={grant}
+              isSaved={savedGrantIds.includes(grant.id)}
+              onToggleSave={() => onToggleSave(grant.id)}
+              showCategory
+              matchScore={score}
+              matchPending={score === undefined && !!activeOrgId}
+            />
+          );
+        })}
         {filteredGrants.length === 0 && (
           <div className="text-center py-10 bg-white rounded-lg border border-slate-200">
             <h3 className="text-lg font-semibold text-slate-700">No Grants Found</h3>
