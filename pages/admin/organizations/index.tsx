@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import type { OrganizationProfile, OrganizationMember } from '../../../types';
 import { ORG_TYPE_OPTIONS, ORG_MEMBER_ROLES, baseInputStyles } from '../../../data/constants';
 import Badge from '../../../components/ui/Badge';
-import ScrollTable from '../../../components/ui/ScrollTable';
+import DataTable, { type TableColumn } from '../../../components/ui/DataTable';
 import ConfirmModal from '../../../components/ui/ConfirmModal';
 import { PlusIcon, PencilIcon, TrashIcon, XIcon } from '../../../components/icons';
 
@@ -580,59 +580,64 @@ const AdminOrganizations: React.FC = () => {
       </div>
 
       {/* Table */}
-      <ScrollTable>
-        {loading ? (
-          <div className="p-10 text-center text-slate-400">Loading organizations…</div>
-        ) : filtered.length === 0 ? (
-          <div className="p-10 text-center text-slate-400">No organizations found.</div>
-        ) : (
-          <table className="min-w-full divide-y divide-slate-200">
-            <thead className="bg-slate-50">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Name</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider hidden md:table-cell">Type</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider hidden sm:table-cell">Members</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider hidden lg:table-cell">Created</th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-slate-200">
-              {filtered.map(org => (
-                <tr
-                  key={org.id}
-                  className="hover:bg-slate-50 transition-colors cursor-pointer"
-                  onClick={() => setSelectedOrg(org)}
-                >
-                  <td className="px-6 py-4">
-                    <div className="text-sm font-medium text-slate-900">{org.name}</div>
-                    {org.mission_statement && (
-                      <div className="text-xs text-slate-500 mt-0.5 line-clamp-1">{org.mission_statement}</div>
-                    )}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600 hidden md:table-cell">
-                    {orgTypeLabel(org.org_type)}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600 hidden sm:table-cell">
-                    {org._member_count}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500 hidden lg:table-cell">
-                    {formatDate(org.created_at)}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-right">
-                    <button
-                      onClick={e => { e.stopPropagation(); setSelectedOrg(org); }}
-                      className="inline-flex items-center p-1.5 rounded-md text-slate-500 hover:text-primary hover:bg-primary/10 transition-colors"
-                      title="Edit"
-                    >
-                      <PencilIcon className="w-4 h-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </ScrollTable>
+      <DataTable<OrgRow>
+        data={filtered}
+        keyExtractor={o => o.id}
+        loading={loading}
+        loadingMessage="Loading organizations…"
+        emptyMessage="No organizations found"
+        onRowClick={setSelectedOrg}
+        columns={[
+          {
+            id: 'name',
+            header: 'Name',
+            cell: o => (
+              <div>
+                <div className="font-medium text-slate-900">{o.name}</div>
+                {o.mission_statement && (
+                  <div className="text-xs text-slate-400 mt-0.5 line-clamp-1">{o.mission_statement}</div>
+                )}
+              </div>
+            ),
+          },
+          {
+            id: 'type',
+            header: 'Type',
+            cell: o => <span className="text-slate-600">{orgTypeLabel(o.org_type)}</span>,
+            className: 'hidden md:table-cell',
+            cellClassName: 'whitespace-nowrap',
+          },
+          {
+            id: 'members',
+            header: 'Members',
+            cell: o => <span className="text-slate-600">{o._member_count ?? 0}</span>,
+            className: 'hidden sm:table-cell',
+            cellClassName: 'whitespace-nowrap',
+          },
+          {
+            id: 'created',
+            header: 'Created',
+            cell: o => <span className="text-slate-500">{formatDate(o.created_at)}</span>,
+            className: 'hidden lg:table-cell',
+            cellClassName: 'whitespace-nowrap',
+          },
+          {
+            id: 'actions',
+            header: '',
+            align: 'right',
+            cellClassName: 'whitespace-nowrap',
+            cell: o => (
+              <button
+                onClick={e => { e.stopPropagation(); setSelectedOrg(o); }}
+                className="p-1.5 rounded-md text-slate-400 hover:text-primary hover:bg-primary/10 transition-colors"
+                title="Edit"
+              >
+                <PencilIcon className="w-4 h-4" />
+              </button>
+            ),
+          },
+        ]}
+      />
 
       {/* Detail slide-over */}
       {selectedOrg && (

@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import type { UserProfile } from '../../../types';
 import { baseInputStyles } from '../../../data/constants';
 import Badge from '../../../components/ui/Badge';
-import ScrollTable from '../../../components/ui/ScrollTable';
+import DataTable, { type TableColumn } from '../../../components/ui/DataTable';
 import ConfirmModal from '../../../components/ui/ConfirmModal';
 import { XIcon, ShieldIcon, TrashIcon } from '../../../components/icons';
 import { useAppContext } from '../../../context/AppContext';
@@ -429,65 +429,67 @@ const AdminUsers: React.FC = () => {
       </div>
 
       {/* Table */}
-      <ScrollTable>
-        {loading ? (
-          <div className="p-10 text-center text-slate-400">Loading users…</div>
-        ) : filtered.length === 0 ? (
-          <div className="p-10 text-center text-slate-400">No users found.</div>
-        ) : (
-          <table className="min-w-full divide-y divide-slate-200">
-            <thead className="bg-slate-50">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Name</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider hidden sm:table-cell">Email</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Platform Role</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider hidden md:table-cell">Orgs</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider hidden lg:table-cell">Joined</th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-slate-200">
-              {filtered.map(user => (
-                <tr
-                  key={user.id}
-                  className="hover:bg-slate-50 transition-colors cursor-pointer"
-                  onClick={() => setSelectedUser(user)}
-                >
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="text-sm font-medium text-slate-900">
-                      {user.full_name || 'Unnamed'}
-                      {user.id === currentUserId && (
-                        <span className="ml-1.5 text-xs text-slate-400">(you)</span>
-                      )}
-                    </div>
-                    {user.job_title && (
-                      <div className="text-xs text-slate-500">{user.job_title}</div>
-                    )}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600 hidden sm:table-cell">
-                    {user.email}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    {user.platform_role === 'platform_admin' ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-violet-100 text-violet-700">
-                        <ShieldIcon className="w-3 h-3" />
-                        Admin
-                      </span>
-                    ) : (
-                      <span className="text-xs text-slate-500">User</span>
-                    )}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600 hidden md:table-cell">
-                    {user._orgs?.length ?? 0}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500 hidden lg:table-cell">
-                    {formatDate(user.created_at)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </ScrollTable>
+      <DataTable<UserRow>
+        data={filtered}
+        keyExtractor={u => u.id}
+        loading={loading}
+        loadingMessage="Loading users…"
+        emptyMessage="No users found"
+        onRowClick={setSelectedUser}
+        columns={[
+          {
+            id: 'name',
+            header: 'Name',
+            cell: u => (
+              <div>
+                <div className="font-medium text-slate-900 whitespace-nowrap">
+                  {u.full_name || 'Unnamed'}
+                  {u.id === currentUserId && (
+                    <span className="ml-1.5 text-xs font-normal text-slate-400">(you)</span>
+                  )}
+                </div>
+                {u.job_title && (
+                  <div className="text-xs text-slate-400 mt-0.5">{u.job_title}</div>
+                )}
+              </div>
+            ),
+          },
+          {
+            id: 'email',
+            header: 'Email',
+            cell: u => <span className="text-slate-600">{u.email}</span>,
+            className: 'hidden sm:table-cell',
+            cellClassName: 'whitespace-nowrap',
+          },
+          {
+            id: 'role',
+            header: 'Platform Role',
+            cell: u => u.platform_role === 'platform_admin' ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-violet-100 text-violet-700">
+                <ShieldIcon className="w-3 h-3" />
+                Admin
+              </span>
+            ) : (
+              <span className="text-xs text-slate-500">User</span>
+            ),
+            cellClassName: 'whitespace-nowrap',
+          },
+          {
+            id: 'orgs',
+            header: 'Orgs',
+            cell: u => <span className="text-slate-600">{u._orgs?.length ?? 0}</span>,
+            className: 'hidden md:table-cell',
+            cellClassName: 'whitespace-nowrap',
+          },
+          {
+            id: 'joined',
+            header: 'Joined',
+            cell: u => <span className="text-slate-500">{formatDate(u.created_at)}</span>,
+            className: 'hidden lg:table-cell',
+            cellClassName: 'whitespace-nowrap',
+          },
+        ]}
+      />
 
       {/* User detail slide-over */}
       {selectedUser && (

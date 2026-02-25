@@ -5,7 +5,7 @@ import type { OrganizationMember } from '../../../types';
 import { ORG_MEMBER_ROLES, baseInputStyles } from '../../../data/constants';
 import Badge from '../../../components/ui/Badge';
 import ConfirmModal from '../../../components/ui/ConfirmModal';
-import ScrollTable from '../../../components/ui/ScrollTable';
+import DataTable, { type TableColumn } from '../../../components/ui/DataTable';
 import { PlusIcon, TrashIcon } from '../../../components/icons';
 import { useOrgContext } from '../../../context/OrgContext';
 import { useAppContext } from '../../../context/AppContext';
@@ -141,6 +141,77 @@ const TeamManagement: React.FC = () => {
   const formatDate = (dateStr?: string) =>
     dateStr ? new Date(dateStr).toLocaleDateString() : '\u2014';
 
+  // Column definitions
+  const baseColumns: TableColumn<OrganizationMember>[] = [
+    {
+      id: 'name',
+      header: 'Name',
+      cell: m => (
+        <div className="font-medium text-slate-900 whitespace-nowrap">
+          {m.profiles?.full_name || 'Unknown'}
+          {m.user_id === currentUserId && (
+            <span className="ml-1.5 text-xs font-normal text-slate-400">(you)</span>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'email',
+      header: 'Email',
+      cell: m => <span className="text-slate-600">{m.profiles?.email || '—'}</span>,
+      cellClassName: 'whitespace-nowrap',
+    },
+    {
+      id: 'role',
+      header: 'Role',
+      cell: m => {
+        const isSelf = m.user_id === currentUserId;
+        return isAdmin && !isSelf ? (
+          <select
+            value={m.role}
+            onChange={e => handleChangeRole(m.id, e.target.value)}
+            className="text-sm border border-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary bg-white"
+          >
+            {ORG_MEMBER_ROLES.map(({ value, label }) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        ) : (
+          <Badge label={m.role} variant={roleVariant(m.role)} />
+        );
+      },
+      cellClassName: 'whitespace-nowrap',
+    },
+    {
+      id: 'joined',
+      header: 'Joined',
+      cell: m => <span className="text-slate-500">{formatDate(m.created_at)}</span>,
+      className: 'hidden sm:table-cell',
+      cellClassName: 'whitespace-nowrap',
+    },
+  ];
+
+  const adminColumns: TableColumn<OrganizationMember>[] = isAdmin ? [
+    {
+      id: 'actions',
+      header: '',
+      align: 'right',
+      cellClassName: 'whitespace-nowrap',
+      cell: m => {
+        const isSelf = m.user_id === currentUserId;
+        return !isSelf ? (
+          <button
+            onClick={() => setRemovingMember(m)}
+            className="p-1.5 rounded-md text-slate-400 hover:text-red-500 hover:bg-red-50 transition-colors"
+            title="Remove member"
+          >
+            <TrashIcon className="w-4 h-4" />
+          </button>
+        ) : <span />;
+      },
+    },
+  ] : [];
+
   return (
     <div className="p-6 md:p-10 min-h-full">
       <header className="mb-6">
@@ -150,9 +221,9 @@ const TeamManagement: React.FC = () => {
 
       {/* Add member section (admin only) */}
       {isAdmin && (
-        <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-6 mb-6">
-          <h2 className="text-sm font-semibold text-slate-800 mb-3 flex items-center">
-            <PlusIcon className="w-4 h-4 mr-1.5" />
+        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
+          <h2 className="text-sm font-semibold text-slate-800 mb-3 flex items-center gap-1.5">
+            <PlusIcon className="w-4 h-4" />
             Add Team Member
           </h2>
           <form onSubmit={handleAddMember} className="flex flex-col sm:flex-row gap-3">
@@ -176,91 +247,27 @@ const TeamManagement: React.FC = () => {
             <button
               type="submit"
               disabled={addLoading}
-              className="px-5 py-2 text-sm font-medium text-white bg-primary rounded-md hover:bg-primary-hover transition-colors disabled:opacity-70 whitespace-nowrap"
+              className="px-5 py-2 text-sm font-medium text-white bg-primary rounded-lg hover:bg-primary-hover transition-colors disabled:opacity-70 whitespace-nowrap"
             >
-              {addLoading ? 'Adding...' : 'Add Member'}
+              {addLoading ? 'Adding…' : 'Add Member'}
             </button>
           </form>
-          <p className="mt-2 text-xs text-slate-500">
+          <p className="mt-2 text-xs text-slate-400">
             The user must already have a Benvolo account. If they don't, ask them to sign up first.
           </p>
         </div>
       )}
 
       {/* Members table */}
-      <ScrollTable>
-        {loading ? (
-          <div className="p-10 text-center text-slate-500">Loading team...</div>
-        ) : members.length === 0 ? (
-          <div className="p-10 text-center text-slate-500">
-            <p className="text-lg font-medium">No team members</p>
-            <p className="mt-1 text-sm">Add your first team member above.</p>
-          </div>
-        ) : (
-          <table className="min-w-full divide-y divide-slate-200">
-            <thead className="bg-slate-50">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Name</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Email</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Role</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider hidden sm:table-cell">Joined</th>
-                {isAdmin && (
-                  <th className="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Actions</th>
-                )}
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-slate-200">
-              {members.map(member => {
-                const isSelf = member.user_id === currentUserId;
-                return (
-                  <tr key={member.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="text-sm font-medium text-slate-900">
-                        {member.profiles?.full_name || 'Unknown'}
-                        {isSelf && <span className="ml-1.5 text-xs text-slate-400">(you)</span>}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
-                      {member.profiles?.email || '\u2014'}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      {isAdmin && !isSelf ? (
-                        <select
-                          value={member.role}
-                          onChange={e => handleChangeRole(member.id, e.target.value)}
-                          className="text-sm border border-slate-300 rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-primary"
-                        >
-                          {ORG_MEMBER_ROLES.map(({ value, label }) => (
-                            <option key={value} value={value}>{label}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        <Badge label={member.role} variant={roleVariant(member.role)} />
-                      )}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500 hidden sm:table-cell">
-                      {formatDate(member.created_at)}
-                    </td>
-                    {isAdmin && (
-                      <td className="px-6 py-4 whitespace-nowrap text-right">
-                        {!isSelf && (
-                          <button
-                            onClick={() => setRemovingMember(member)}
-                            className="inline-flex items-center p-1.5 rounded-md text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors"
-                            title="Remove member"
-                          >
-                            <TrashIcon className="w-4 h-4" />
-                          </button>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </ScrollTable>
+      <DataTable
+        data={members}
+        columns={[...baseColumns, ...adminColumns]}
+        keyExtractor={m => m.id}
+        loading={loading}
+        loadingMessage="Loading team…"
+        emptyMessage="No team members yet"
+        emptySubMessage="Add your first team member above."
+      />
 
       {/* Remove confirmation */}
       {removingMember && (

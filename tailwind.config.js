@@ -5,6 +5,8 @@ export default {
     "./App.tsx",
     "./index.tsx",
     "./components/**/*.{ts,tsx}",
+    "./pages/**/*.{ts,tsx}",
+    "./context/**/*.{ts,tsx}",
     "./services/**/*.{ts,tsx}",
     "./lib/**/*.{ts,tsx}",
     "./data/**/*.{ts,tsx}",

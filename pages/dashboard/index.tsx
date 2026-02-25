@@ -288,22 +288,21 @@ const Dashboard: React.FC = () => {
     value: number;
     icon: React.ReactNode;
     path?: string;
-    accentColor: string;
-    bgColor: string;
+    /** true = dark teal fill (hero card); false = white card */
+    hero?: boolean;
   }
 
   const statCards: StatCardDef[] = orgStats ? [
     {
       label: 'Grants Matched',
       value: orgStats.matched,
+      hero: true,
       icon: (
         <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
       ),
       path: '/search',
-      accentColor: 'text-blue-600',
-      bgColor: 'bg-blue-50',
     },
     {
       label: 'Saved',
@@ -314,8 +313,6 @@ const Dashboard: React.FC = () => {
         </svg>
       ),
       path: '/saved',
-      accentColor: 'text-primary',
-      bgColor: 'bg-indigo-50',
     },
     {
       label: 'In Progress',
@@ -326,8 +323,6 @@ const Dashboard: React.FC = () => {
         </svg>
       ),
       path: '/saved',
-      accentColor: 'text-amber-600',
-      bgColor: 'bg-amber-50',
     },
     {
       label: 'Submitted',
@@ -338,8 +333,6 @@ const Dashboard: React.FC = () => {
         </svg>
       ),
       path: '/saved',
-      accentColor: 'text-violet-600',
-      bgColor: 'bg-violet-50',
     },
     {
       label: 'Awarded',
@@ -350,8 +343,6 @@ const Dashboard: React.FC = () => {
         </svg>
       ),
       path: '/saved',
-      accentColor: 'text-emerald-600',
-      bgColor: 'bg-emerald-50',
     },
     {
       label: 'Team Members',
@@ -362,8 +353,6 @@ const Dashboard: React.FC = () => {
         </svg>
       ),
       path: '/org/team',
-      accentColor: 'text-slate-700',
-      bgColor: 'bg-slate-50',
     },
     {
       label: 'Active Projects',
@@ -374,8 +363,6 @@ const Dashboard: React.FC = () => {
         </svg>
       ),
       path: '/org/projects',
-      accentColor: 'text-slate-700',
-      bgColor: 'bg-slate-50',
     },
   ] : [];
 
@@ -386,19 +373,29 @@ const Dashboard: React.FC = () => {
         <p className="text-slate-500 mt-1">Here's your grant funding snapshot.</p>
       </header>
 
-      {/* Stat cards — clickable, navigate to relevant section */}
+      {/* Stat cards — single scrollable row, black/white/teal brand palette */}
       {statCards.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-8">
+        <div className="flex gap-3 mb-8 overflow-x-auto pb-1">
           {statCards.map(card => (
             <button
               key={card.label}
               onClick={() => card.path && navigate(card.path)}
               disabled={!card.path}
-              className={`${card.bgColor} rounded-xl p-4 flex flex-col items-center gap-1.5 text-center hover:opacity-80 transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-default`}
+              className={[
+                'flex-1 min-w-[100px] rounded-xl p-4 flex flex-col items-center gap-1.5 text-center',
+                'transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-default',
+                card.hero
+                  ? 'bg-primary hover:bg-primary-hover text-white'
+                  : 'bg-white border border-slate-200 hover:border-secondary hover:bg-slate-50 text-slate-900',
+              ].join(' ')}
             >
-              <span className={card.accentColor}>{card.icon}</span>
-              <span className={`text-2xl font-bold ${card.accentColor}`}>{card.value}</span>
-              <span className="text-xs text-slate-500 leading-tight">{card.label}</span>
+              <span className={card.hero ? 'text-accent' : 'text-secondary'}>
+                {card.icon}
+              </span>
+              <span className="text-2xl font-bold">{card.value}</span>
+              <span className={`text-xs leading-tight ${card.hero ? 'text-accent/80' : 'text-slate-500'}`}>
+                {card.label}
+              </span>
             </button>
           ))}
         </div>

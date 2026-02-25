@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import type { Project } from '../../../types';
 import Badge from '../../../components/ui/Badge';
 import ConfirmModal from '../../../components/ui/ConfirmModal';
-import ScrollTable from '../../../components/ui/ScrollTable';
+import DataTable, { type TableColumn } from '../../../components/ui/DataTable';
 import ProjectForm from './ProjectForm';
 import { PlusIcon, PencilIcon, TrashIcon } from '../../../components/icons';
 import { useOrgContext } from '../../../context/OrgContext';
@@ -120,6 +120,71 @@ const ProjectList: React.FC = () => {
   const formatDate = (dateStr?: string) =>
     dateStr ? new Date(dateStr).toLocaleDateString() : '\u2014';
 
+  // Column definitions — depend on canEdit / canArchive from component scope
+  const baseColumns: TableColumn<Project>[] = [
+    {
+      id: 'name',
+      header: 'Name',
+      cell: p => (
+        <div>
+          <div className="font-medium text-slate-900">{p.name}</div>
+          {p.description && (
+            <div className="text-xs text-slate-400 mt-0.5 line-clamp-1">{p.description}</div>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: p => <Badge label={p.status} variant={statusVariant(p.status)} />,
+      cellClassName: 'whitespace-nowrap',
+    },
+    {
+      id: 'amount',
+      header: 'Target',
+      cell: p => <span className="text-slate-600">{formatCurrency(p.target_amount)}</span>,
+      className: 'hidden md:table-cell',
+      cellClassName: 'whitespace-nowrap',
+    },
+    {
+      id: 'created',
+      header: 'Created',
+      cell: p => <span className="text-slate-500">{formatDate(p.created_at)}</span>,
+      className: 'hidden sm:table-cell',
+      cellClassName: 'whitespace-nowrap',
+    },
+  ];
+
+  const editColumns: TableColumn<Project>[] = canEdit ? [
+    {
+      id: 'actions',
+      header: '',
+      align: 'right',
+      cellClassName: 'whitespace-nowrap',
+      cell: p => (
+        <div className="flex items-center justify-end gap-1">
+          <button
+            onClick={() => openEdit(p)}
+            className="p-1.5 rounded-md text-slate-400 hover:text-primary hover:bg-primary/10 transition-colors"
+            title="Edit"
+          >
+            <PencilIcon className="w-4 h-4" />
+          </button>
+          {canArchive && (
+            <button
+              onClick={() => setArchivingProject(p)}
+              className="p-1.5 rounded-md text-slate-400 hover:text-red-500 hover:bg-red-50 transition-colors"
+              title="Archive"
+            >
+              <TrashIcon className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      ),
+    },
+  ] : [];
+
   return (
     <div className="p-6 md:p-10 min-h-full">
       <header className="mb-6 flex items-center justify-between">
@@ -138,69 +203,15 @@ const ProjectList: React.FC = () => {
         )}
       </header>
 
-      <ScrollTable>
-        {loading ? (
-          <div className="p-10 text-center text-slate-500">Loading projects...</div>
-        ) : projects.length === 0 ? (
-          <div className="p-10 text-center text-slate-500">
-            <p className="text-lg font-medium">No projects yet</p>
-            <p className="mt-1 text-sm">Create your first project to start finding grants.</p>
-          </div>
-        ) : (
-          <table className="min-w-full divide-y divide-slate-200">
-            <thead className="bg-slate-50">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Name</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider">Status</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider hidden md:table-cell">Target Amount</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-slate-500 uppercase tracking-wider hidden sm:table-cell">Created</th>
-                {canEdit && (
-                  <th className="px-6 py-3 text-right text-xs font-medium text-slate-500 uppercase tracking-wider">Actions</th>
-                )}
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-slate-200">
-              {projects.map(project => (
-                <tr key={project.id} className="hover:bg-slate-50 transition-colors">
-                  <td className="px-6 py-4">
-                    <div className="text-sm font-medium text-slate-900">{project.name}</div>
-                    <div className="text-xs text-slate-500 mt-0.5 line-clamp-1">{project.description}</div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <Badge label={project.status} variant={statusVariant(project.status)} />
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600 hidden md:table-cell">
-                    {formatCurrency(project.target_amount)}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-500 hidden sm:table-cell">
-                    {formatDate(project.created_at)}
-                  </td>
-                  {canEdit && (
-                    <td className="px-6 py-4 whitespace-nowrap text-right space-x-2">
-                      <button
-                        onClick={() => openEdit(project)}
-                        className="inline-flex items-center p-1.5 rounded-md text-slate-500 hover:text-primary hover:bg-primary/10 transition-colors"
-                        title="Edit"
-                      >
-                        <PencilIcon className="w-4 h-4" />
-                      </button>
-                      {canArchive && (
-                        <button
-                          onClick={() => setArchivingProject(project)}
-                          className="inline-flex items-center p-1.5 rounded-md text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors"
-                          title="Archive"
-                        >
-                          <TrashIcon className="w-4 h-4" />
-                        </button>
-                      )}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </ScrollTable>
+      <DataTable
+        data={projects}
+        columns={[...baseColumns, ...editColumns]}
+        keyExtractor={p => p.id}
+        loading={loading}
+        loadingMessage="Loading projects…"
+        emptyMessage="No projects yet"
+        emptySubMessage="Create your first project to start finding grants."
+      />
 
       {/* Create / Edit modal */}
       {showForm && (
