@@ -3,8 +3,16 @@ import type { Grant } from '../types';
 import { BookmarkIcon } from './icons';
 
 // ─── ScoreBadge ────────────────────────────────────────────────────────────────
-// Colour-coded match percentage pill. Shown only when matchScore is provided.
-const ScoreBadge: React.FC<{ score: number }> = ({ score }) => {
+// Colour-coded match percentage pill. Pass a number for a scored grant or
+// 'pending' for a grant that hasn't been evaluated against the org yet.
+const ScoreBadge: React.FC<{ score: number | 'pending' }> = ({ score }) => {
+  if (score === 'pending') {
+    return (
+      <span className="px-2.5 py-1 text-xs font-semibold rounded-full flex-shrink-0 bg-slate-100 text-slate-500">
+        Match Pending
+      </span>
+    );
+  }
   const color =
     score > 85
       ? 'bg-green-100 text-green-800'
@@ -24,8 +32,10 @@ const ScoreBadge: React.FC<{ score: number }> = ({ score }) => {
 // Variant guide:
 //   Dashboard (org-scoped):  matchScore + matchReasoning + onDraft + onToggleSave
 //   Dashboard (cross-org):   matchScore + matchReasoning + onDraft  (no onToggleSave → bookmark disabled)
-//   Search:                  showCategory + onToggleSave             (no matchScore/onDraft → description shown)
-//   SavedGrants:             showCategory + onToggleSave             (same as Search)
+//   Search:                  showCategory + onToggleSave + matchPending (when org is active)
+//   SavedGrants:             showCategory + onToggleSave + matchPending (when org is active)
+//
+// Badge priority: matchScore (scored) > matchPending (not yet evaluated) > nothing (no org context)
 
 export interface GrantCardProps {
   grant: Grant;
@@ -40,6 +50,12 @@ export interface GrantCardProps {
   matchReasoning?: string;
   /** When true, shows the grant category chip in the footer. */
   showCategory?: boolean;
+  /**
+   * When true (and matchScore is not set), renders a neutral "Match Pending"
+   * badge to indicate the grant hasn't been evaluated against the active org yet.
+   * Typically passed as `!!activeOrgId` from Search and SavedGrants.
+   */
+  matchPending?: boolean;
 }
 
 const GrantCard: React.FC<GrantCardProps> = ({
@@ -50,8 +66,17 @@ const GrantCard: React.FC<GrantCardProps> = ({
   matchScore,
   matchReasoning,
   showCategory = false,
+  matchPending = false,
 }) => {
   const bookmarkDisabled = !onToggleSave;
+
+  // Resolve which badge (if any) to render in the header.
+  const scoreBadge =
+    matchScore !== undefined ? (
+      <ScoreBadge score={matchScore} />
+    ) : matchPending ? (
+      <ScoreBadge score="pending" />
+    ) : null;
 
   return (
     <div className="bg-white p-6 rounded-lg shadow-sm border border-slate-200 hover:shadow-md transition-shadow relative">
@@ -61,7 +86,7 @@ const GrantCard: React.FC<GrantCardProps> = ({
           <h3 className="text-lg font-bold text-primary">{grant.title}</h3>
           <p className="text-sm text-slate-500">{grant.funder}</p>
         </div>
-        {matchScore !== undefined && <ScoreBadge score={matchScore} />}
+        {scoreBadge}
       </div>
 
       {/* ── Bookmark button ── */}

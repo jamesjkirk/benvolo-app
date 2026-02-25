@@ -5,7 +5,7 @@ import GrantCard from './GrantCard';
 import { useOrgContext } from '../context/OrgContext';
 
 const SavedGrants: React.FC = () => {
-  const { savedGrantIds, handleToggleSaveGrant: onToggleSave } = useOrgContext();
+  const { savedGrantIds, handleToggleSaveGrant: onToggleSave, activeOrgId } = useOrgContext();
   // In a real app, you might fetch these by ID from an API.
   // Here we filter the mock list.
   const savedGrants = mockGrants.filter(grant => savedGrantIds.includes(grant.id));
@@ -34,6 +34,7 @@ const SavedGrants: React.FC = () => {
               isSaved={true}
               onToggleSave={() => onToggleSave(grant.id)}
               showCategory
+              matchPending={!!activeOrgId}
             />
           ))}
         </div>

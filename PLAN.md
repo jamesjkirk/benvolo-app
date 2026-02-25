@@ -637,7 +637,7 @@ Items identified during code review (Feb 2026). Ordered by priority.
 
 1.  **Move source files into `src/` directory.** All `.tsx`/`.ts` files currently live at the repo root. Standard Vite convention uses `src/`. Separate page-level components (`Dashboard`, `Search`, `Settings`, `SavedGrants`, `UserProfile`) into `src/pages/` and shared UI (`Header`, `Sidebar`, `GrantDraftingModal`, `icons`) into `src/components/`.
 
-2.  **Add React Router for URL-based navigation.** Currently the app uses a `View` state variable — the URL never changes. This breaks back/forward, bookmarking, deep linking, and page refresh. Adopt `react-router-dom` with routes for each view.
+2.  **Add React Router for URL-based navigation.** Currently the app uses a `View` state variable — the URL never changes. This breaks back/forward, bookmarking, deep linking, and page refresh. Adopt `react-router-dom` with `BrowserRouter` and clean URL routes. See **Section 9** for the full routing migration plan, colocation file structure, grant detail panel spec, and tab refresh diagnosis.
 
 3.  **Centralize Supabase data operations.** The Supabase client is called directly from 5 components (`App`, `Dashboard`, `Onboarding`, `Header`, `Auth`). Create a service layer (e.g., `src/services/dataService.ts`) or move data mutations behind Express routes to consolidate business logic, enable server-side validation, and reduce RLS surface area. The Onboarding flow (4 sequential inserts with no transaction/rollback) is the highest-risk area.
 
@@ -1145,4 +1145,188 @@ When implementing team invitations, the flow should be:
 ```
 
 **Key decision at that time:** Use the server-side service role pattern (consistent with current onboarding) OR migrate to SECURITY DEFINER function (cleaner long-term). Either works; SECURITY DEFINER is preferred if the project has grown to the point where adding more server endpoints feels heavyweight.
+
+---
+
+## Section 13 — Navigation, Routing & Deep Linking
+
+> **Priority:** Implement before expanding grant card features. Adding a detail view without routing first will require full re-wiring later.
+
+### Current State
+
+Navigation is managed via a `View` state variable in React — the URL stays at `/#` for every page. This means:
+- No shareable or bookmarkable URLs
+- Browser back/forward buttons don't work
+- Deep links (e.g., linking a colleague to a specific grant) are impossible
+- Page refresh always lands on Dashboard regardless of where the user was
+
+---
+
+### Step 1 — Express Catch-All (prerequisite for `BrowserRouter`)
+
+Add after **all** `/api/*` routes at the bottom of `server.ts`:
+
+```typescript
+import path from 'path';
+
+// Must be last — serves React app for any non-API route
+app.get('*', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'dist', 'index.html'));
+});
+```
+
+This is what makes clean URLs like `/dashboard` and `/grants/abc-123` work in production — without it, a hard refresh on any non-root URL returns a 404 from Express.
+
+---
+
+### Step 2 — React Router Migration
+
+Install `react-router-dom` and replace the `currentView` / `View` state with `<BrowserRouter>` + `<Routes>` in `App.tsx`.
+
+**Route map:**
+
+| Route | Component | Notes |
+|---|---|---|
+| `/` | redirect → `/dashboard` | |
+| `/dashboard` | `Dashboard` | |
+| `/search` | `Search` | |
+| `/search?q=&category=` | `Search` | URL params preserve filter state across refreshes |
+| `/saved` | `SavedGrants` | |
+| `/grants/:id` | `GrantDetailPanel` (overlay) | Opens on top of current list page; URL is shareable |
+| `/settings` | `Settings` | |
+| `/admin/ingestion` | `AdminIngestion` | `platform_admin` only |
+| `/admin/grants` | `AdminGrants` | `platform_admin` only |
+| `/admin/users` | `AdminUsers` | `platform_admin` only |
+| `/admin/audit` | `AuditLog` | `platform_admin` only |
+
+> **Note on org-scoped URLs:** Phase M4 (Section 9) describes the long-term org-slug URL scheme (`/orgs/[slug]/grants`). For now, use flat routes. The M4 migration can rename them once org slugs are implemented — React Router makes that a one-line change.
+
+---
+
+### Step 3 — File Structure: Colocation Pattern
+
+Adopt as we implement — **do not restructure everything at once.** When touching a page for any reason, migrate it to the colocated structure at that time. New pages always start colocated.
+
+**Principle:** Page-specific components and hooks live next to the page. Only components used by **2 or more unrelated pages** go into `shared/`.
+
+```
+src/
+  pages/
+    dashboard/
+      index.tsx                  ← Dashboard page
+      GrantMatchCard.tsx         ← dashboard-specific card variant (if needed)
+    search/
+      index.tsx                  ← Search page
+      SearchFilters.tsx          ← filter bar (search-only)
+    saved-grants/
+      index.tsx                  ← SavedGrants page
+    grants/
+      GrantDetailPanel.tsx       ← /grants/:id right-side overlay
+      useGrantDetail.ts          ← fetches grant + funder + pipeline_entry
+    settings/
+      index.tsx                  ← Settings / OrgProfile page
+      OrgProfileForm.tsx
+    admin/
+      AdminIngestion.tsx
+      AdminGrants.tsx
+      AdminUsers.tsx
+      AuditLog.tsx
+  shared/
+    components/
+      GrantCard.tsx              ← used by dashboard, search, saved-grants
+      ui/
+        Badge.tsx
+        Button.tsx
+    context/
+      OrgContext.tsx
+      AppContext.tsx
+    icons/
+    utils/
+  types.ts
+```
+
+---
+
+### Grant Detail Panel — `/grants/:id`
+
+A right-side slide-over panel (480 px wide on desktop, full-screen on mobile). Clicking any `GrantCard` across the app navigates to `/grants/:id`. The underlying list page remains visible behind a dimmed backdrop. Close via X button, `Esc`, or backdrop click — navigates back.
+
+**Data sources:** `grants` JOIN `funders` + `pipeline_entries` (active org, if any).
+
+#### Header
+- Grant `title` (large, bold)
+- `ScoreBadge` — actual score if `pipeline_entries` row exists, "Match Pending" if org is active but unscored, hidden if no org context
+- Funder name + `funder_type` chip (Federal / State / Private Foundation / Corporate / etc.)
+- `grant_status` chip: Active (green) / Expired (amber) / Archived (gray)
+- Pipeline status chip if a `pipeline_entries` row exists: Saved / In Progress / Submitted / Awarded / Declined
+
+#### Key Figures
+| Field | Source column | Display notes |
+|---|---|---|
+| Award range | `amount_min` / `amount_max` | "$10K – $100K"; if both null → "Amount not specified" |
+| Deadline | `deadline` | Red if ≤ 30 days; green otherwise; "No deadline" if null |
+| Posted | `posted_date` | "Posted MM/DD/YYYY"; hidden if null |
+| Funding type | `funding_type` | Chip: Grant / Cooperative Agreement / Procurement Contract / Other; hidden if null |
+| CFDA number | `cfda_number` | Federal grants only; hidden if null |
+| Category | `category` | Chip |
+| Last synced | `last_synced_at` | "Updated MM/DD/YYYY"; shown in muted text |
+
+#### Description
+Full `grant.description` — not truncated. This is the detail view.
+
+#### Match Intelligence *(only when `pipeline_entries` row exists for the active org)*
+- Large `ScoreBadge`
+- Full `match_reasoning` text from Gemini
+- Notes field (`user_notes` from `pipeline_entries`): editable inline; auto-saves on blur
+
+#### Eligibility
+- `eligibility` free-text block
+- Eligible states: comma-separated state codes if `eligible_states` is set; "No geographic restriction" if null
+- Eligible countries: comma-separated if `eligible_countries` is set; "Unrestricted" if null
+
+#### Funder Info *(from `funders` JOIN)*
+| Field | Source | Notes |
+|---|---|---|
+| Name | `funders.name` | Link to `funders.website` if set |
+| Type | `funders.funder_type` | Chip |
+| Contact email | `funders.contact_email` | `mailto:` link; hidden if null |
+| EIN | `funders.ein` | Hidden if null |
+| Annual giving | `funders.annual_giving_usd` | Formatted as "$X.XM/yr"; hidden if null |
+
+#### Source Footer
+- Source label: e.g., "Source: grants.gov"
+- "View original →" link → `source_url` (opens in new tab)
+
+#### Sticky Action Bar
+| Action | Condition |
+|---|---|
+| Save / Unsave (bookmark icon + label) | Always visible when org is active |
+| Draft Response button | Always visible when org is active |
+| Pipeline status dropdown (Saved → In Progress → Submitted → Awarded / Declined) | Visible when grant is in pipeline |
+
+---
+
+### Tab Refresh Issue
+
+**Symptom:** Switching to another browser tab and returning to Benvolo causes a full page reload, losing unsaved state (e.g., text being drafted in a modal).
+
+**Hypotheses (ordered by likelihood):**
+
+1. **Railway container sleeping (most likely).** Railway hobby/starter plans put server containers to sleep after ~30 minutes of inactivity. When the browser re-connects on tab focus — either due to a Supabase Realtime reconnect attempt or a standard keep-alive — the container needs 1–3 seconds to wake. Some browsers interpret this stall as a failed navigation and reload the page.
+   - **Diagnosis:** Check the Railway dashboard for "sleep" events. Watch server logs on tab refocus — a cold-start log line confirms this. Also check whether the refresh correlates with idle time (tab inactive for 30+ min vs. 2 min).
+   - **Fix:** Upgrade to Railway's "Always On" plan, or add a keep-alive ping (e.g., a cron job or external uptime monitor hitting `/health` every 10 minutes to prevent sleep).
+
+2. **Supabase auth token expiry triggering a redirect.** The Supabase JS client auto-refreshes JWTs silently. If the auth token expires while the tab is backgrounded and the `onAuthStateChange` handler in `App.tsx` responds to the `SIGNED_OUT` / `TOKEN_REFRESHED` event by resetting navigation state (e.g., redirecting to `/` or re-running `fetchData`), it would look like a full page refresh.
+   - **Diagnosis:** Add `console.log('auth state change', event)` in the `onAuthStateChange` handler. Open DevTools before switching tabs, then return — check if an auth event fired around the time of the "refresh."
+   - **Fix:** Make the `onAuthStateChange` handler idempotent — re-running `fetchData` is fine, but it must not reset `currentView` or navigate away.
+
+3. **Browser bfcache eviction.** Browsers can evict backgrounded tabs from the back-forward cache under memory pressure, causing a full reload on refocus. Inconsistent and browser/OS-dependent.
+   - **Diagnosis:** Test across Chrome, Safari, and Firefox. If it only happens in one browser, bfcache is likely the cause.
+   - **Fix:** Ensure the app doesn't use `unload` event listeners (which disable bfcache). After React Router is added, use `window.addEventListener('pageshow', ...)` to detect bfcache restores vs. full reloads.
+
+4. **Accidental dev-mode deployment.** If Railway is running `npm run dev` instead of `npm run build && node dist/server.js`, Vite's HMR websocket reconnect on focus could trigger a module reload that looks like a page refresh.
+   - **Diagnosis:** Check Railway build and start commands in `railway.toml` / Railway dashboard.
+   - **Fix:** Confirm start command is `node dist/server.js` (or `tsx server.ts` with `NODE_ENV=production`), not `vite` or `npm run dev`.
+
+**Fix order:** Address Railway keep-alive first (fastest, no code change), then audit the `onAuthStateChange` handler, then investigate bfcache if the issue persists.
 

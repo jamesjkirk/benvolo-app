@@ -5,7 +5,7 @@ import GrantCard from './GrantCard';
 import { useOrgContext } from '../context/OrgContext';
 
 const Search: React.FC = () => {
-  const { savedGrantIds, handleToggleSaveGrant: onToggleSave } = useOrgContext();
+  const { savedGrantIds, handleToggleSaveGrant: onToggleSave, activeOrgId } = useOrgContext();
   const [searchTerm, setSearchTerm] = useState('');
   const [category, setCategory] = useState('all');
   
@@ -59,6 +59,7 @@ const Search: React.FC = () => {
             isSaved={savedGrantIds.includes(grant.id)}
             onToggleSave={() => onToggleSave(grant.id)}
             showCategory
+            matchPending={!!activeOrgId}
           />
         ))}
         {filteredGrants.length === 0 && (
