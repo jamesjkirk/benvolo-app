@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import type { Project } from '../../../types';
 import { PROJECT_STATUS_OPTIONS, baseInputStyles } from '../../../data/constants';
-import FormRow from '../../../components/ui/FormRow';
 import { XIcon } from '../../../components/icons';
 
 interface ProjectFormProps {
@@ -36,88 +35,110 @@ const ProjectForm: React.FC<ProjectFormProps> = ({ project, onSave, onCancel }) 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
+    <>
       {/* Backdrop */}
-      <div className="fixed inset-0 bg-black/40" onClick={onCancel} />
+      <div className="fixed inset-0 z-40 bg-black/30" onClick={onCancel} />
 
-      {/* Modal */}
-      <div className="relative bg-white rounded-lg shadow-xl max-w-lg w-full mx-4 p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold text-slate-900">
-            {isEdit ? 'Edit Project' : 'Create Project'}
-          </h3>
-          <button onClick={onCancel} className="p-1 rounded-md hover:bg-slate-100">
-            <XIcon className="w-5 h-5 text-slate-500" />
+      {/* Slide-over panel */}
+      <div className="fixed inset-y-0 right-0 z-50 w-full max-w-lg bg-white shadow-2xl flex flex-col overflow-hidden">
+
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
+          <h2 className="text-lg font-semibold text-slate-900">
+            {isEdit ? 'Edit Project' : 'New Project'}
+          </h2>
+          <button
+            onClick={onCancel}
+            className="p-1.5 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-200 transition-colors"
+          >
+            <XIcon className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <FormRow label="Project Name" required>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={e => setName(e.target.value)}
-              className={baseInputStyles}
-              placeholder="e.g. 2025 Community Garden"
-            />
-          </FormRow>
-
-          <FormRow label="Description" required>
-            <textarea
-              required
-              rows={3}
-              value={description}
-              onChange={e => setDescription(e.target.value)}
-              className={baseInputStyles}
-              placeholder="Describe what this project/initiative does..."
-            />
-          </FormRow>
-
-          <div className="grid grid-cols-2 gap-4">
-            <FormRow label="Target Amount (USD)">
+        {/* Scrollable body */}
+        <div className="flex-1 overflow-y-auto p-6">
+          <form id="project-form" onSubmit={handleSubmit} className="space-y-5">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Project Name <span className="text-red-500">*</span>
+              </label>
               <input
-                type="number"
-                value={targetAmount}
-                onChange={e => setTargetAmount(e.target.value)}
+                type="text"
+                required
+                value={name}
+                onChange={e => setName(e.target.value)}
                 className={baseInputStyles}
-                placeholder="e.g. 50000"
-                min={0}
+                placeholder="e.g. 2025 Community Garden"
               />
-            </FormRow>
+            </div>
 
-            <FormRow label="Status">
-              <select
-                value={status}
-                onChange={e => setStatus(e.target.value as Project['status'])}
-                className={`${baseInputStyles} appearance-none`}
-              >
-                {PROJECT_STATUS_OPTIONS.map(({ value, label }) => (
-                  <option key={value} value={value}>{label}</option>
-                ))}
-              </select>
-            </FormRow>
-          </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Description <span className="text-red-500">*</span>
+              </label>
+              <textarea
+                required
+                rows={4}
+                value={description}
+                onChange={e => setDescription(e.target.value)}
+                className={baseInputStyles}
+                placeholder="Describe what this project or initiative does…"
+              />
+            </div>
 
-          <div className="pt-2 flex justify-end space-x-3">
-            <button
-              type="button"
-              onClick={onCancel}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 text-sm font-medium text-white bg-primary rounded-md hover:bg-primary-hover transition-colors disabled:opacity-70"
-            >
-              {saving ? 'Saving...' : isEdit ? 'Save Changes' : 'Create Project'}
-            </button>
-          </div>
-        </form>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Target Amount (USD)
+                </label>
+                <input
+                  type="number"
+                  value={targetAmount}
+                  onChange={e => setTargetAmount(e.target.value)}
+                  className={baseInputStyles}
+                  placeholder="e.g. 50000"
+                  min={0}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Status
+                </label>
+                <select
+                  value={status}
+                  onChange={e => setStatus(e.target.value as Project['status'])}
+                  className={`${baseInputStyles} appearance-none`}
+                >
+                  {PROJECT_STATUS_OPTIONS.map(({ value, label }) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        {/* Sticky footer */}
+        <div className="border-t border-slate-200 px-6 py-4 bg-white flex justify-end gap-3">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            form="project-form"
+            type="submit"
+            disabled={saving}
+            className="px-4 py-2 text-sm font-medium text-white bg-primary rounded-md hover:bg-primary-hover transition-colors disabled:opacity-70"
+          >
+            {saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Project'}
+          </button>
+        </div>
       </div>
-    </div>
+    </>
   );
 };
 
