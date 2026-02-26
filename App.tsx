@@ -74,6 +74,13 @@ export default function App() {
   // Ref so fetchData can read the current activeOrgId without it becoming a
   // dependency (which would cause fetchData to re-run on every org switch).
   const activeOrgIdRef = React.useRef<string | null>(null);
+
+  // Ref so fetchData can read the current session without depending on the
+  // session object itself. Supabase fires TOKEN_REFRESHED with a new session
+  // object on every JWT refresh — if 'session' were in fetchData's dep array,
+  // this would trigger a full data re-fetch (and the loading spinner) every
+  // ~50 minutes or whenever the user returns to a backgrounded tab.
+  const sessionRef = React.useRef<Session | null>(null);
   const [organizationProfile, setOrganizationProfile] = useState<OrganizationProfile | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [savedGrantIds, setSavedGrantIds] = useState<string[]>([]);
@@ -103,6 +110,9 @@ export default function App() {
     // session state up to date for the rest of the app lifecycle.
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event, newSession) => {
+        // Always keep the ref current so fetchData can read it without
+        // the session object being in its dependency array.
+        sessionRef.current = newSession;
         setSession(newSession);
         if (event === 'INITIAL_SESSION') {
           // Auth init complete — either a real session (OAuth redirect / stored)
@@ -192,8 +202,15 @@ export default function App() {
   // Data fetching logic — Option A multi-org model.
   // Active org is derived entirely from organization_members, never from
   // profiles.organization_id (which is legacy and no longer written to).
+  //
+  // NOTE: session is intentionally NOT in the dependency array. We read it via
+  // sessionRef so that TOKEN_REFRESHED events (which produce a new session
+  // object but the same user) don't invalidate this callback and re-trigger
+  // the loading spinner. fetchData only needs to re-run when the user ID
+  // actually changes — that's handled by the useEffect below.
   const fetchData = useCallback(async () => {
-    if (!session) return;
+    const sess = sessionRef.current;
+    if (!sess) return;
     setLoadingData(true);
     try {
       // 1 + 2 in parallel: user profile and org memberships are independent
@@ -201,7 +218,7 @@ export default function App() {
         { data: userProfileData, error: userProfileError },
         { data: memberships, error: membershipsError },
       ] = await Promise.all([
-        supabase.from('profiles').select('*').eq('id', session.user.id).single(),
+        supabase.from('profiles').select('*').eq('id', sess.user.id).single(),
         supabase.from('organization_members')
           .select('organization_id, role, organizations(id, name)')
           .eq('user_id', session.user.id)
@@ -267,11 +284,16 @@ export default function App() {
     } finally {
       setLoadingData(false);
     }
-  }, [session, fetchSavedGrants, fetchOrgStats]);
+  }, [fetchSavedGrants, fetchOrgStats]); // 'session' deliberately excluded — see comment above
 
+  // Trigger a data re-fetch only when the signed-in user actually changes
+  // (session?.user?.id), not on every token refresh. React bails out of the
+  // setState for TOKEN_REFRESHED because the user ID hasn't changed, so this
+  // effect never fires spuriously.
+  const sessionUserId = session?.user?.id ?? null;
   useEffect(() => {
     fetchData();
-  }, [fetchData]);
+  }, [fetchData, sessionUserId]);
 
   // Handle org picker selection
   const handleSetActiveOrg = useCallback(async (orgId: string | null) => {
