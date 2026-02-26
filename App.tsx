@@ -221,7 +221,7 @@ export default function App() {
         supabase.from('profiles').select('*').eq('id', sess.user.id).single(),
         supabase.from('organization_members')
           .select('organization_id, role, organizations(id, name)')
-          .eq('user_id', session.user.id)
+          .eq('user_id', sess.user.id)
           .is('deleted_at', null),
       ]);
 
@@ -260,7 +260,7 @@ export default function App() {
           supabase.from('organization_members')
             .select('role')
             .eq('organization_id', orgId)
-            .eq('user_id', session.user.id)
+            .eq('user_id', sess.user.id)
             .single(),
         ]);
 
