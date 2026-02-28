@@ -278,6 +278,25 @@ begin
   if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'funding_type') then
     alter table grants add column funding_type text;
   end if;
+  -- Funder name as plain text — populated by ingestion adapters.
+  -- funder_id (FK to funders table) is left null for ingested records until
+  -- a funder-matching job links them. Storing plain text avoids requiring a
+  -- funders row for every federal agency at ingest time.
+  if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'funder') then
+    alter table grants add column funder text;
+  end if;
+  -- Geographic origin of the grant (distinct from eligibility arrays above).
+  -- country_code: ISO 3166-1 alpha-2 of the issuing country (e.g. 'US', 'CA').
+  --   Used as both an origin label and a coarse filter dimension for future
+  --   international expansion. All current federal adapters set this to 'US'.
+  -- state_code: two-letter US state code if the grant is issued by a state agency
+  --   (e.g. 'CA' for a California-specific program). Null for federal grants.
+  if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'country_code') then
+    alter table grants add column country_code text;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'state_code') then
+    alter table grants add column state_code text;
+  end if;
 end $$;
 
 -- Drop the CHECK constraint on grants.source so new adapters never require a schema migration.

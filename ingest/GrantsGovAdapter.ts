@@ -101,8 +101,9 @@ const ELIGIBILITY_MAP: Record<string, string> = {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 /**
- * Parse a Grants.gov date string (MMDDYYYY) to an ISO 8601 timestamp.
+ * Parse a Grants.gov date string (MMDDYYYY) to a plain "YYYY-MM-DD" date string.
  * Returns null on invalid/missing input.
+ * Must return a date string (not a timestamp) to match the Postgres `date` column type.
  */
 function parseGrantsGovDate(dateStr: string): string | null {
   if (!dateStr || dateStr.length < 8) return null;
@@ -110,7 +111,7 @@ function parseGrantsGovDate(dateStr: string): string | null {
   const dd = dateStr.slice(2, 4);
   const yyyy = dateStr.slice(4, 8);
   const date = new Date(`${yyyy}-${mm}-${dd}T00:00:00.000Z`);
-  return isNaN(date.getTime()) ? null : date.toISOString();
+  return isNaN(date.getTime()) ? null : `${yyyy}-${mm}-${dd}`;
 }
 
 /**
@@ -160,6 +161,7 @@ interface RawRecord {
   Description: string;
   CloseDate: string;
   AwardCeiling: string;
+  AwardFloor: string;
   CFDANumbers: string;
   EligibleApplicants: string;
   AdditionalInformationOnEligibility: string;
@@ -180,6 +182,7 @@ function normalizeRecord(raw: Partial<RawRecord>): NormalizedGrant | null {
   const slug = generateGrantsGovSlug(funder ?? 'federal-grant', title, id);
   const deadline = parseGrantsGovDate(raw.CloseDate ?? '');
   const ceiling = parseInt(raw.AwardCeiling ?? '', 10);
+  const floor   = parseInt(raw.AwardFloor  ?? '', 10);
   const category = raw.CategoryOfFundingActivity
     ? (CATEGORY_MAP[raw.CategoryOfFundingActivity.trim()] ?? raw.CategoryOfFundingActivity.trim())
     : null;
@@ -189,8 +192,10 @@ function normalizeRecord(raw: Partial<RawRecord>): NormalizedGrant | null {
     raw.AdditionalInformationOnEligibility ?? ''
   );
 
-  const url = raw.URI?.trim() ||
+  const source_url = raw.URI?.trim() ||
     `https://www.grants.gov/web/grants/view-opportunity.html?oppId=${id}`;
+
+  const now = new Date().toISOString();
 
   return {
     id: randomUUID(),
@@ -199,16 +204,19 @@ function normalizeRecord(raw: Partial<RawRecord>): NormalizedGrant | null {
     description: raw.Description?.trim() || 'See opportunity for full description.',
     eligibility,
     deadline,
-    amount: isNaN(ceiling) || ceiling === 0 ? null : ceiling,
+    amount_min: isNaN(floor)    || floor    === 0 ? null : floor,
+    amount_max: isNaN(ceiling)  || ceiling  === 0 ? null : ceiling,
     category,
     source: SOURCE,
-    url,
+    source_url,
     slug,
     cfda_number: raw.CFDANumbers?.trim() || null,
     state_code: null,
     country_code: 'US',
     eligible_states: [],
     eligible_countries: ['US'],
+    grant_status: 'active',
+    last_synced_at: now,
   };
 }
 

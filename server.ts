@@ -515,7 +515,7 @@ async function startServer() {
   interface IngestJob {
     source: string;
     label: string;
-    status: 'running' | 'completed' | 'failed';
+    status: 'running' | 'completed' | 'warning' | 'failed';
     started_at: string;
     completed_at: string | null;
     processed: number;
@@ -590,14 +590,30 @@ async function startServer() {
         job.errors = progress.errors;
       })
       .then((result: import('./ingest/types.js').IngestResult) => {
-        job.status = 'completed';
         job.completed_at = result.completed_at;
         job.processed = result.total_processed;
         job.upserted = result.total_upserted;
         job.errors = result.total_errors;
         job.duration_ms = result.duration_ms;
+
+        // Determine final status from counts:
+        //  - 0 processed at all → failed (likely an API/config problem)
+        //  - processed > 0 but upserted = 0 → failed (all records errored)
+        //  - some upserted AND some errors → warning (partial success)
+        //  - no errors → completed
+        if (result.total_processed === 0 || result.total_upserted === 0) {
+          job.status = 'failed';
+          job.error_message = result.total_processed === 0
+            ? 'No records were returned by the source. Check logs for details.'
+            : `Processed ${result.total_processed} records but none were upserted. Check logs for details.`;
+        } else if (result.total_errors > 0) {
+          job.status = 'warning';
+        } else {
+          job.status = 'completed';
+        }
+
         console.log(
-          `[ingest] Completed: ${source} — ` +
+          `[ingest] ${job.status}: ${source} — ` +
           `processed=${result.total_processed} upserted=${result.total_upserted} ` +
           `errors=${result.total_errors} duration=${result.duration_ms}ms`
         );

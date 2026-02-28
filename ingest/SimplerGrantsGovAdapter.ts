@@ -94,23 +94,28 @@ function normalizeOpportunity(opp: ApiOpportunity): NormalizedGrant | null {
     'See opportunity for eligibility details.'
   ).trim();
 
-  // close_date from simpler.grants.gov appears to be ISO 8601 or YYYY-MM-DD
+  // close_date is ISO 8601 or YYYY-MM-DD — extract just the date part to match
+  // the Postgres `date` column type (do NOT pass a full timestamp).
   let deadline: string | null = null;
   if (opp.summary?.close_date) {
-    const d = new Date(opp.summary.close_date);
-    deadline = isNaN(d.getTime()) ? null : d.toISOString();
+    const raw = opp.summary.close_date;
+    // Take the first 10 chars ("YYYY-MM-DD") whether it's a full ISO string or already a date
+    const datePart = raw.slice(0, 10);
+    deadline = /^\d{4}-\d{2}-\d{2}$/.test(datePart) ? datePart : null;
   }
 
-  const amount = opp.summary?.award_ceiling ?? null;
+  const amount_max = opp.summary?.award_ceiling ?? null;
+  const amount_min = opp.summary?.award_floor   ?? null;
 
   // Category: use first funding category or the top-level category field
   const categoryRaw =
     opp.summary?.funding_categories?.[0] ?? opp.category ?? null;
 
-  const url = `https://simpler.grants.gov/opportunities/${id}`;
+  const source_url = `https://simpler.grants.gov/opportunities/${id}`;
 
-  const cfda_number =
-    opp.summary?.cfda_numbers?.[0] ?? null;
+  const cfda_number = opp.summary?.cfda_numbers?.[0] ?? null;
+
+  const now = new Date().toISOString();
 
   return {
     id: randomUUID(),
@@ -119,16 +124,19 @@ function normalizeOpportunity(opp: ApiOpportunity): NormalizedGrant | null {
     description,
     eligibility,
     deadline,
-    amount,
+    amount_min,
+    amount_max,
     category: categoryRaw,
     source: SOURCE,
-    url,
+    source_url,
     slug,
     cfda_number,
     state_code: null,
     country_code: 'US',
     eligible_states: [],
     eligible_countries: ['US'],
+    grant_status: 'active',
+    last_synced_at: now,
   };
 }
 
@@ -161,16 +169,13 @@ async function fetchPage(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'X-Auth-Token': apiKey,
+      'X-API-Key': apiKey,
     },
     body: JSON.stringify({
       pagination: {
         page_offset: pageOffset,
         page_size: PAGE_SIZE,
-        sort_order: 'descending',
-        order_by: 'post_date',
       },
-      filters: {},
     }),
   });
 
@@ -210,12 +215,12 @@ export async function runSimplerGrantsGovIngestion(
   let totalProcessed = 0;
   let totalUpserted = 0;
   let totalErrors = 0;
-  let pageOffset = 0;
-  let totalPages = 1; // will be updated after first page
+  let pageOffset = 1;        // API minimum is 1 (not 0)
+  let totalPages = 1;        // updated after first response
 
   console.log('[SimplerGrantsGovAdapter] Starting pagination...');
 
-  while (pageOffset < totalPages) {
+  while (pageOffset <= totalPages) {
     let page: ApiResponse;
     try {
       page = await fetchPage(apiKey, pageOffset);
@@ -229,7 +234,7 @@ export async function runSimplerGrantsGovIngestion(
     const opportunities = page.data ?? [];
 
     console.log(
-      `[SimplerGrantsGovAdapter] Page ${pageOffset + 1}/${totalPages} — ${opportunities.length} records`
+      `[SimplerGrantsGovAdapter] Page ${pageOffset}/${totalPages} — ${opportunities.length} records`
     );
 
     const batch: NormalizedGrant[] = [];
@@ -250,7 +255,7 @@ export async function runSimplerGrantsGovIngestion(
     pageOffset++;
 
     // Rate-limit delay between pages (skip after last page)
-    if (pageOffset < totalPages) {
+    if (pageOffset <= totalPages) {
       await new Promise(r => setTimeout(r, RATE_LIMIT_DELAY_MS));
     }
   }

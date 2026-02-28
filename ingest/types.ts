@@ -1,6 +1,6 @@
 /**
  * Canonical grant shape produced by every adapter.
- * This is what gets written to the `grants` Supabase table.
+ * Field names map 1-to-1 to columns in the `grants` Supabase table.
  *
  * Adapters are responsible for mapping their source-specific field names
  * to this interface before returning records.
@@ -10,46 +10,69 @@ export interface NormalizedGrant {
   id: string;
 
   title: string;
+
+  /** Agency / foundation name as plain text. funder_id FK is left null for ingested records. */
   funder: string;
+
   description: string;
   eligibility: string;
 
-  /** ISO 8601 timestamp or null if no close date provided. */
+  /**
+   * Close date as "YYYY-MM-DD" — matches the Postgres `date` column type.
+   * Do NOT pass a full ISO timestamp string.
+   */
   deadline: string | null;
 
-  /** Award ceiling in whole dollars, or null if unavailable. */
-  amount: number | null;
+  /** Minimum award floor in whole dollars, or null. */
+  amount_min: number | null;
+
+  /** Maximum award ceiling in whole dollars, or null. */
+  amount_max: number | null;
 
   /** Human-readable category string derived from source codes. */
   category: string | null;
 
-  /** Source identifier: 'grants_gov' | 'simpler_grants_gov' */
+  /** Source identifier — must match a key in ingest/sources.ts. */
   source: string;
 
-  /** Canonical public URL for the opportunity. */
-  url: string | null;
+  /** Canonical public URL for the opportunity. Maps to source_url column. */
+  source_url: string | null;
 
   /**
-   * Stable URL slug for deep-linking.
+   * Stable URL slug for deep-linking. Generated once at insert, never updated.
    * Grants.gov:         {funder-slug}-{title-slug}-{opportunityId}
    * Simpler.Grants.gov: {funder-slug}-{title-slug}-{first8ofUUID}
    */
   slug: string;
 
-  /** CFDA / Assistance Listing number (e.g. "93.867"). */
+  /** CFDA / Assistance Listing number (e.g. "93.867"). Federal grants only. */
   cfda_number: string | null;
 
-  /** Two-letter US state code if the grant is state-specific, else null. */
-  state_code: string | null;
-
-  /** ISO 3166-1 alpha-2 country code (default 'US'). */
+  /**
+   * ISO 3166-1 alpha-2 country code of the issuing entity.
+   * Tracks grant origin AND serves as a coarse filter dimension.
+   * All current federal adapters set this to 'US'. Future international
+   * adapters (Canada, EU) will set their own codes.
+   */
   country_code: string | null;
 
-  /** Array of eligible US state codes; empty means all states eligible. */
+  /**
+   * Two-letter US state code if this is a state-level grant (e.g. 'CA').
+   * Null for federal grants. Populated by state-specific adapters (future).
+   */
+  state_code: string | null;
+
+  /** Array of eligible US state codes; empty array means no state restriction. */
   eligible_states: string[];
 
-  /** Array of eligible country codes; empty means no country restriction. */
+  /** Array of eligible ISO country codes; empty array means no country restriction. */
   eligible_countries: string[];
+
+  /** Always 'active' at ingestion time; nightly job transitions to 'expired'/'archived'. */
+  grant_status: 'active';
+
+  /** ISO 8601 timestamp of this ingestion run. Written to last_synced_at column. */
+  last_synced_at: string;
 }
 
 /** Progress reported by an adapter during a run. */

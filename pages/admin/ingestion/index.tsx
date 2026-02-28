@@ -13,7 +13,7 @@ interface SourceMeta {
 interface IngestJob {
   source: string;
   label: string;
-  status: 'running' | 'completed' | 'failed';
+  status: 'running' | 'completed' | 'warning' | 'failed';
   started_at: string;
   completed_at: string | null;
   processed: number;
@@ -47,12 +47,14 @@ function StatusBadge({ status }: { status: IngestJob['status'] }) {
   const styles: Record<IngestJob['status'], string> = {
     running:   'bg-blue-100 text-blue-800',
     completed: 'bg-green-100 text-green-700',
+    warning:   'bg-amber-100 text-amber-700',
     failed:    'bg-red-100 text-red-700',
   };
   const labels: Record<IngestJob['status'], string> = {
-    running: '⟳ Running',
+    running:   '⟳ Running',
     completed: '✓ Completed',
-    failed: '✕ Failed',
+    warning:   '⚠ Partial',
+    failed:    '✕ Failed',
   };
   return (
     <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${styles[status]}`}>
@@ -106,6 +108,7 @@ const AdminIngestion: React.FC = () => {
   // ── Poll while any job is running ───────────────────────────────────────────
   useEffect(() => {
     const hasRunning = jobs.some(j => j.status === 'running');
+    // Stop polling once all jobs have a terminal status
     if (!hasRunning) return;
     const interval = setInterval(async () => {
       try {
@@ -191,14 +194,24 @@ const AdminIngestion: React.FC = () => {
 
                   {/* Last run summary */}
                   {job && !isRunning && (
-                    <div className="mt-3 text-xs text-slate-500 space-y-0.5">
-                      <div>
-                        Last run: {formatDate(job.started_at)} —{' '}
-                        {job.status === 'completed'
-                          ? `${job.upserted.toLocaleString()} upserted in ${formatDuration(job.duration_ms)}`
-                          : <span className="text-red-600">{job.error_message ?? 'Unknown error'}</span>
-                        }
-                      </div>
+                    <div className="mt-3 text-xs space-y-0.5">
+                      <div className="text-slate-500">Last run: {formatDate(job.started_at)}</div>
+                      {job.status === 'completed' && (
+                        <div className="text-green-700">
+                          {job.upserted.toLocaleString()} records upserted in {formatDuration(job.duration_ms)}
+                        </div>
+                      )}
+                      {job.status === 'warning' && (
+                        <div className="text-amber-700">
+                          {job.upserted.toLocaleString()} upserted, {job.errors.toLocaleString()} errors
+                          {' '}(out of {job.processed.toLocaleString()} processed) — check server logs
+                        </div>
+                      )}
+                      {job.status === 'failed' && (
+                        <div className="text-red-600">
+                          {job.error_message ?? 'Unknown error'} — check server logs
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
