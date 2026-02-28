@@ -298,7 +298,19 @@ export async function runGrantsGovIngestion(
     );
   }
 
-  console.log(`[GrantsGovAdapter] Parsing: ${path.basename(zipPath)}`);
+  // Open the ZIP central directory first (fast seek — doesn't read the whole file).
+  // Then stream the XML entry directly. This avoids the backpressure issue with
+  // unzipper.Parse() where the ParseStream's readable side can stall if nothing
+  // consumes it, preventing the 'entry' event from ever firing.
+  const zipDir = await unzipper.Open.file(zipPath);
+  const xmlEntry = zipDir.files.find((f: any) => (f.path as string).endsWith('.xml'));
+
+  if (!xmlEntry) {
+    throw new Error(`No .xml file found inside ${path.basename(zipPath)}`);
+  }
+
+  const xmlSizeMB = ((xmlEntry as any).uncompressedSize / 1024 / 1024).toFixed(1);
+  console.log(`[GrantsGovAdapter] XML entry: ${xmlEntry.path} (${xmlSizeMB} MB uncompressed)`);
 
   let totalProcessed = 0;
   let totalUpserted = 0;
@@ -308,8 +320,12 @@ export async function runGrantsGovIngestion(
     const batch: NormalizedGrant[] = [];
     let pendingFlush: Promise<void> = Promise.resolve();
 
-    // SAX parser state
-    const parser = new SaxesParser();
+    // SAX parser state.
+    // xmlns: false — disables namespace processing so element names are reported
+    // as plain local names (e.g. "OpportunitySynopsisDetail_1_0") rather than
+    // Clark-notation namespace-qualified names. The Grants.gov XML declares a
+    // default namespace on <Grants> which would otherwise break RECORD_ELEMENTS matching.
+    const parser = new SaxesParser({ xmlns: false });
     let currentTag = '';
     let inRecord = false;
     let current: Partial<RawRecord> = {};
@@ -348,13 +364,13 @@ export async function runGrantsGovIngestion(
       if (RECORD_ELEMENTS.has(name)) {
         inRecord = false;
         totalProcessed++;
+        if (totalProcessed % 5000 === 0) {
+          console.log(`[GrantsGovAdapter] Parsed ${totalProcessed} records (upserted=${totalUpserted})...`);
+        }
         const grant = normalizeRecord(current);
         if (grant) {
           batch.push(grant);
-          // Non-blocking flush check (fire-and-forget on each BATCH_SIZE boundary)
-          if (batch.length >= BATCH_SIZE) {
-            flush();
-          }
+          if (batch.length >= BATCH_SIZE) flush();
         }
         current = {};
       }
@@ -365,28 +381,20 @@ export async function runGrantsGovIngestion(
       // Non-fatal: continue parsing
     });
 
-    // Stream the ZIP, find the XML entry, feed it to the SAX parser
-    fs.createReadStream(zipPath)
-      .pipe(unzipper.Parse({ forceStream: true }))
-      .on('entry', (entry: any) => {
-        if ((entry.path as string).endsWith('.xml')) {
-          entry.on('data', (chunk: Buffer) => parser.write(chunk.toString('utf8')));
-          entry.on('end', async () => {
-            try {
-              parser.close();
-              await flush(true); // flush final partial batch
-              await pendingFlush; // wait for all in-flight upserts
-              resolve();
-            } catch (err) {
-              reject(err);
-            }
-          });
-          entry.on('error', reject);
-        } else {
-          entry.autodrain();
-        }
-      })
-      .on('error', reject);
+    // Stream the XML entry directly from the ZIP central directory entry
+    const xmlStream = (xmlEntry as any).stream();
+    xmlStream.on('data', (chunk: Buffer) => parser.write(chunk.toString('utf8')));
+    xmlStream.on('end', async () => {
+      try {
+        parser.close();
+        await flush(true);    // flush final partial batch
+        await pendingFlush;   // wait for all in-flight upserts
+        resolve();
+      } catch (err) {
+        reject(err);
+      }
+    });
+    xmlStream.on('error', reject);
   });
 
   return {

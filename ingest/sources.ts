@@ -64,7 +64,7 @@ export const ADAPTERS: Record<string, AdapterMeta> = {
     key: 'generate_embeddings',
     label: 'Generate Embeddings',
     description:
-      'Generates Gemini text-embedding-004 vectors (768d) for all grants ' +
+      'Generates Gemini gemini-embedding-001 vectors (768d) for all grants ' +
       'without an embedding. Required for AI semantic matching. ' +
       'Run after ingestion and HTML cleaning.',
     type: 'maintenance',

@@ -10,6 +10,16 @@
  * We use `outputDimensionality: 768` (Matryoshka truncation) to keep the
  * vector size compatible with our existing `vector(768)` pgvector schema.
  *
+ * Rate-limit strategy:
+ *   - SDK_BATCH  = 50 texts per embedContent call (reduces token-per-minute usage)
+ *   - ROUND_DELAY_MS = 2000ms between SDK calls (keeps well under free-tier TPM limits)
+ *   - Exponential backoff on 429 / 503 / network errors (up to MAX_RETRIES attempts)
+ *
+ * DB write strategy:
+ *   - DB_CONCURRENCY = 5 parallel UPDATE calls at a time (avoids saturating Supabase
+ *     connection pool which causes statement timeouts and 502 Bad Gateway errors)
+ *   - Retry on transient DB errors (timeout, 502) with backoff
+ *
  * Embedding text format:
  *   Title: {title}
  *   Funder: {funder}
@@ -27,12 +37,59 @@ import { GoogleGenAI } from '@google/genai';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { IngestResult } from './types.js';
 
-const SOURCE         = 'generate_embeddings';
-const MODEL          = 'gemini-embedding-001';
-const EMBED_DIM      = 768;   // outputDimensionality — matches our vector(768) schema
-const SDK_BATCH      = 100;   // texts per embedContent call (SDK handles internal batching)
-const FETCH_BATCH    = 500;   // rows fetched per loop iteration (always from offset 0 of null-embedding set)
-const ROUND_DELAY_MS = 500;   // pause between SDK calls to stay within rate limits
+const SOURCE          = 'generate_embeddings';
+const MODEL           = 'gemini-embedding-001';
+const EMBED_DIM       = 768;   // outputDimensionality — matches our vector(768) schema
+const SDK_BATCH       = 50;    // texts per embedContent call (smaller = lower TPM usage)
+const FETCH_BATCH     = 500;   // rows fetched per loop iteration
+const DB_CONCURRENCY  = 5;     // max parallel Supabase UPDATE calls (avoids pool exhaustion)
+const ROUND_DELAY_MS  = 2000;  // ms between SDK calls (rate-limit buffer)
+const MAX_RETRIES     = 4;     // max retries for transient errors
+
+// ─── Retry helper ─────────────────────────────────────────────────────────────
+
+/**
+ * Run `fn` with exponential backoff on transient errors.
+ * Retryable: 429, 500, 502, 503, timeout, ECONNRESET, ETIMEDOUT.
+ * Non-retryable errors (4xx other than 429) are rethrown immediately.
+ */
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  label: string,
+  maxRetries = MAX_RETRIES
+): Promise<T> {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      const msg = String(err?.message ?? err ?? '');
+      const status = err?.status ?? err?.code ?? 0;
+
+      // Classify whether this error is worth retrying
+      const isRateLimit = msg.includes('429') || status === 429 || msg.toLowerCase().includes('quota');
+      const isTransient  =
+        isRateLimit ||
+        msg.includes('500') || msg.includes('502') || msg.includes('503') ||
+        msg.toLowerCase().includes('timeout') ||
+        msg.toLowerCase().includes('econnreset') ||
+        msg.toLowerCase().includes('etimedout') ||
+        msg.toLowerCase().includes('bad gateway') ||
+        msg.toLowerCase().includes('canceling statement');
+
+      if (attempt === maxRetries || !isTransient) throw err;
+
+      // Rate-limit errors get a longer pause (Gemini suggests ~60s; we use 30s min)
+      const baseDelay = isRateLimit ? 30_000 : 5_000;
+      const delay = Math.min(baseDelay * Math.pow(2, attempt), 120_000); // cap at 2 min
+      console.warn(
+        `[GenerateEmbeddings] ${label} failed (attempt ${attempt + 1}/${maxRetries + 1}), ` +
+        `retrying in ${Math.round(delay / 1000)}s: ${msg.slice(0, 120)}`
+      );
+      await new Promise(r => setTimeout(r, delay));
+    }
+  }
+  throw new Error(`${label} failed after ${maxRetries + 1} attempts`);
+}
 
 // ─── Text builder ─────────────────────────────────────────────────────────────
 
@@ -72,18 +129,28 @@ export async function runGenerateEmbeddings(
   let totalErrors    = 0;
 
   console.log('[GenerateEmbeddings] Starting embedding generation with gemini-embedding-001...');
+  console.log(`[GenerateEmbeddings] Settings: SDK_BATCH=${SDK_BATCH} DB_CONCURRENCY=${DB_CONCURRENCY} ROUND_DELAY=${ROUND_DELAY_MS}ms`);
 
   while (true) {
     // Always fetch from offset 0 of the null-embedding set — as grants get embedded they
     // fall out of this filtered result set, so the next batch is always at position 0.
-    const { data: grants, error: fetchErr } = await supabase
-      .from('grants')
-      .select('id, title, funder, category, description, eligibility')
-      .is('embedding', null)
-      .limit(FETCH_BATCH);
-
-    if (fetchErr) {
-      console.error('[GenerateEmbeddings] Fetch error:', fetchErr.message);
+    let grants: any[] | null = null;
+    try {
+      const result = await withRetry(
+        async () => {
+          const r = await supabase
+            .from('grants')
+            .select('id, title, funder, category, description, eligibility')
+            .is('embedding', null)
+            .limit(FETCH_BATCH);
+          if (r.error) throw r.error;
+          return r.data;
+        },
+        'fetch grants'
+      );
+      grants = result;
+    } catch (err: any) {
+      console.error('[GenerateEmbeddings] Fetch error (non-retryable):', err.message);
       totalErrors += FETCH_BATCH;
       break;
     }
@@ -101,81 +168,93 @@ export async function runGenerateEmbeddings(
       const texts  = batch.map(buildEmbedText);
       totalProcessed += batch.length;
 
+      // ── Gemini embedding call (with retry) ──────────────────────────────────
+      let embeddings: Array<{ values?: number[] }> = [];
       try {
-        // Pass an array of strings — the SDK handles batching internally
-        const response = await genAI.models.embedContent({
-          model: MODEL,
-          contents: texts,
-          config: {
-            taskType: 'SEMANTIC_SIMILARITY',
-            outputDimensionality: EMBED_DIM,
-          },
-        });
+        const response = await withRetry(
+          () => genAI.models.embedContent({
+            model: MODEL,
+            contents: texts,
+            config: { taskType: 'SEMANTIC_SIMILARITY', outputDimensionality: EMBED_DIM },
+          }),
+          `embedContent(${batch.length} texts)`
+        );
+        embeddings = response.embeddings ?? [];
+      } catch (err: any) {
+        console.error('[GenerateEmbeddings] Embedding failed after retries:', err?.message);
+        totalErrors += batch.length;
+        onProgress?.({ processed: totalProcessed, upserted: totalUpserted, errors: totalErrors });
+        await new Promise(r => setTimeout(r, ROUND_DELAY_MS));
+        continue;
+      }
 
-        const embeddings = response.embeddings ?? [];
-        const updates: { id: string; embedding: number[] }[] = [];
-
-        for (let j = 0; j < batch.length; j++) {
-          const values = embeddings[j]?.values;
-          if (values && values.length === EMBED_DIM) {
-            updates.push({ id: batch[j].id, embedding: values });
-          } else {
-            totalErrors++;
-            console.warn(
-              `[GenerateEmbeddings] Unexpected dimension for grant ${batch[j].id}: ` +
-              `got ${values?.length ?? 0}, expected ${EMBED_DIM}`
-            );
-          }
+      // ── Validate embeddings ─────────────────────────────────────────────────
+      const updates: { id: string; embedding: number[] }[] = [];
+      for (let j = 0; j < batch.length; j++) {
+        const values = embeddings[j]?.values;
+        if (values && values.length === EMBED_DIM) {
+          updates.push({ id: batch[j].id, embedding: values });
+        } else {
+          totalErrors++;
+          console.warn(
+            `[GenerateEmbeddings] Unexpected dimension for grant ${batch[j].id}: ` +
+            `got ${values?.length ?? 0}, expected ${EMBED_DIM}`
+          );
         }
+      }
 
-        // Write successful embeddings to DB — update only the embedding column
-        if (updates.length > 0) {
-          const dbResults = await Promise.all(
-            updates.map(u =>
-              supabase
-                .from('grants')
-                .update({ embedding: u.embedding })
-                .eq('id', u.id)
+      // ── DB writes in small concurrent groups (avoids connection pool exhaustion) ──
+      if (updates.length > 0) {
+        for (let k = 0; k < updates.length; k += DB_CONCURRENCY) {
+          const group = updates.slice(k, k + DB_CONCURRENCY);
+          const results = await Promise.allSettled(
+            group.map(u =>
+              withRetry(
+                async () => {
+                  const { error } = await supabase
+                    .from('grants')
+                    .update({ embedding: u.embedding })
+                    .eq('id', u.id);
+                  if (error) throw error;
+                },
+                `DB update ${u.id}`,
+                3   // fewer retries for DB ops
+              )
             )
           );
 
-          const dbErrors = dbResults.filter(r => r.error).length;
-          if (dbErrors > 0) {
-            const firstErr = dbResults.find(r => r.error)!.error!;
-            console.error('[GenerateEmbeddings] DB update error:', firstErr.message);
-            totalErrors   += dbErrors;
-            totalUpserted += updates.length - dbErrors;
-          } else {
-            totalUpserted += updates.length;
+          for (const result of results) {
+            if (result.status === 'fulfilled') {
+              totalUpserted++;
+            } else {
+              totalErrors++;
+              console.error('[GenerateEmbeddings] DB update failed:', result.reason?.message ?? result.reason);
+            }
           }
         }
-      } catch (err: any) {
-        console.error('[GenerateEmbeddings] SDK error:', err?.message ?? err);
-        totalErrors += batch.length;
       }
 
       onProgress?.({ processed: totalProcessed, upserted: totalUpserted, errors: totalErrors });
 
-      // Brief pause between batches to respect rate limits
+      // Pause between SDK calls — skip delay on the last batch of this FETCH cycle
       const isLastBatch = i + SDK_BATCH >= grants.length;
       if (!isLastBatch) {
         await new Promise(r => setTimeout(r, ROUND_DELAY_MS));
       }
     }
-
   }
 
   const totalSkipped = totalProcessed - totalUpserted - totalErrors;
   console.log(
     `[GenerateEmbeddings] Done — embedded=${totalUpserted} errors=${totalErrors} ` +
-    `in ${Math.round((Date.now() - startedAt) / 1000)}s`
+    `skipped=${Math.max(0, totalSkipped)} in ${Math.round((Date.now() - startedAt) / 1000)}s`
   );
 
   return {
     source:          SOURCE,
     total_processed: totalProcessed,
     total_upserted:  totalUpserted,
-    total_skipped:   totalSkipped < 0 ? 0 : totalSkipped,
+    total_skipped:   Math.max(0, totalSkipped),
     total_errors:    totalErrors,
     duration_ms:     Date.now() - startedAt,
     completed_at:    new Date().toISOString(),
