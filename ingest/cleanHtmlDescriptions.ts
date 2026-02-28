@@ -53,21 +53,27 @@ export async function runCleanHtmlDescriptions(
     const dirty = data.filter(r => r.description?.includes('<'));
     totalProcessed += dirty.length;
 
-    // Update in sub-batches
+    // Update in sub-batches — use UPDATE (not upsert) so we only touch the
+    // description column and never trigger NOT NULL violations on other fields.
     for (let i = 0; i < dirty.length; i += UPDATE_BATCH) {
       const chunk = dirty.slice(i, i + UPDATE_BATCH);
-      const updates = chunk.map(r => ({
-        id: r.id,
-        description: stripHtml(r.description),
-      }));
 
-      const { error: upErr } = await supabase
-        .from('grants')
-        .upsert(updates, { onConflict: 'id' });
+      // Run updates in parallel — one per row, description column only
+      const results = await Promise.all(
+        chunk.map(r =>
+          supabase
+            .from('grants')
+            .update({ description: stripHtml(r.description) })
+            .eq('id', r.id)
+        )
+      );
 
-      if (upErr) {
-        console.error('[CleanHtml] Update error:', upErr.message);
-        totalErrors += chunk.length;
+      const chunkErrors = results.filter(r => r.error).length;
+      if (chunkErrors > 0) {
+        const firstErr = results.find(r => r.error)!.error!;
+        console.error('[CleanHtml] Update error:', firstErr.message);
+        totalErrors   += chunkErrors;
+        totalUpserted += chunk.length - chunkErrors;
       } else {
         totalUpserted += chunk.length;
       }
