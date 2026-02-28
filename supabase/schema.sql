@@ -292,8 +292,9 @@ end $$;
 -- Grants.gov exception: use the integer OpportunityID as the suffix instead of UUID.
 -- Simpler.Grants.gov: use first 8 chars of UUID opportunity_id as suffix.
 -- Generated once at insert by generateGrantSlug() utility; NEVER updated even if title changes.
--- Nullable during Sprint 5 backfill period — all new rows must provide a slug via the adapter.
--- A NOT NULL constraint can be added once all rows have been backfilled.
+-- Nullable for legacy mock rows; all new rows from adapters must provide a slug.
+-- Uses a standard UNIQUE constraint (not partial) so Supabase upsert onConflict:'slug' works.
+-- PostgreSQL treats each NULL as distinct so multiple null slugs are still allowed.
 do $$
 begin
   if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'slug') then
@@ -301,9 +302,20 @@ begin
   end if;
 end $$;
 
--- Partial unique index: enforces uniqueness on non-null slugs.
--- Partial (WHERE slug IS NOT NULL) allows the column to remain nullable during backfill.
-create unique index if not exists grants_slug_idx on grants(slug) where slug is not null;
+-- Drop the old partial index if it exists (replaced by the constraint below).
+drop index if exists grants_slug_idx;
+
+-- Standard UNIQUE constraint — allows multiple NULLs, enforces uniqueness on non-NULL values.
+-- Required for Supabase .upsert({ onConflict: 'slug' }) to work correctly.
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.table_constraints
+    where table_name = 'grants' and constraint_name = 'grants_slug_unique'
+  ) then
+    alter table grants add constraint grants_slug_unique unique (slug);
+  end if;
+end $$;
 
 -- ============================================================
 -- 4. Application Pipeline

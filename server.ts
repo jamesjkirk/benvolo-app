@@ -8,6 +8,7 @@ import { randomUUID } from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { FEDERAL_COMPLIANCE_LIST_2025 } from './data/complianceList';
+import { ADAPTERS } from './ingest/sources.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -505,6 +506,108 @@ async function startServer() {
       .is('deleted_at', null);
     if (error) { console.error('Admin remove from org error:', error); return res.status(500).json({ error: error.message }); }
     res.json({ success: true });
+  });
+
+  // ─── Admin: Ingestion ───────────────────────────────────────────────────────
+  // All routes require platform admin access.
+  // Jobs run in the background; progress is tracked in-memory and polled by the UI.
+
+  interface IngestJob {
+    source: string;
+    label: string;
+    status: 'running' | 'completed' | 'failed';
+    started_at: string;
+    completed_at: string | null;
+    processed: number;
+    upserted: number;
+    errors: number;
+    error_message?: string;
+    duration_ms?: number;
+  }
+
+  // In-memory job registry (survives per-process; cleared on server restart).
+  const ingestJobs: Record<string, IngestJob> = {};
+
+  // GET /api/admin/ingest/sources — list available adapters
+  app.get('/api/admin/ingest/sources', requireAuth, requirePlatformAdmin, (_req, res) => {
+    const sources = Object.values(ADAPTERS).map(({ key, label, description }) => ({
+      key, label, description,
+    }));
+    res.json(sources);
+  });
+
+  // GET /api/admin/ingest/jobs — list all jobs (most recent first)
+  app.get('/api/admin/ingest/jobs', requireAuth, requirePlatformAdmin, (_req, res) => {
+    const jobs = Object.values(ingestJobs).sort(
+      (a, b) => new Date(b.started_at).getTime() - new Date(a.started_at).getTime()
+    );
+    res.json(jobs);
+  });
+
+  // POST /api/admin/ingest/:source — start a background ingestion job
+  app.post('/api/admin/ingest/:source', requireAuth, requirePlatformAdmin, async (req: AuthRequest, res: Response) => {
+    if (!supabaseAdmin) {
+      return res.status(503).json({ error: 'Database admin client not configured.' });
+    }
+
+    const source = String(req.params.source);
+    const adapter = ADAPTERS[source];
+    if (!adapter) {
+      return res.status(400).json({
+        error: `Unknown source: "${source}". Valid sources: ${Object.keys(ADAPTERS).join(', ')}`,
+      });
+    }
+
+    // Prevent duplicate concurrent jobs for the same source
+    const existing = ingestJobs[source];
+    if (existing?.status === 'running') {
+      return res.status(409).json({ error: `Ingestion for "${source}" is already running.`, job: existing });
+    }
+
+    const jobId = source;
+    const job: IngestJob = {
+      source,
+      label: adapter.label,
+      status: 'running',
+      started_at: new Date().toISOString(),
+      completed_at: null,
+      processed: 0,
+      upserted: 0,
+      errors: 0,
+    };
+    ingestJobs[jobId] = job;
+
+    console.log(`[ingest] Starting job: ${source} (triggered by ${req.user?.email})`);
+
+    // Fire and forget — respond immediately so the client can start polling
+    res.json({ message: `Ingestion started for "${adapter.label}".`, job });
+
+    // Run in background
+    adapter
+      .run(supabaseAdmin, (progress: { processed: number; upserted: number; errors: number }) => {
+        job.processed = progress.processed;
+        job.upserted = progress.upserted;
+        job.errors = progress.errors;
+      })
+      .then((result: import('./ingest/types.js').IngestResult) => {
+        job.status = 'completed';
+        job.completed_at = result.completed_at;
+        job.processed = result.total_processed;
+        job.upserted = result.total_upserted;
+        job.errors = result.total_errors;
+        job.duration_ms = result.duration_ms;
+        console.log(
+          `[ingest] Completed: ${source} — ` +
+          `processed=${result.total_processed} upserted=${result.total_upserted} ` +
+          `errors=${result.total_errors} duration=${result.duration_ms}ms`
+        );
+      })
+      .catch((err: Error) => {
+        job.status = 'failed';
+        job.completed_at = new Date().toISOString();
+        job.error_message = err.message;
+        console.error(`[ingest] Failed: ${source} —`, err.message);
+      });
   });
 
   // ─── POST /api/match-grants ─────────────────────────────────────────────────

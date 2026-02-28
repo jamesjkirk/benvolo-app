@@ -72,7 +72,7 @@ const Search: React.FC = () => {
   const categories = ['all', ...Array.from(new Set(mockGrants.map(g => g.category)))];
 
   const filteredGrants = mockGrants.filter(grant => {
-    const matchesSearch = grant.title.toLowerCase().includes(searchTerm.toLowerCase()) || grant.description.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesSearch = grant.title.toLowerCase().includes(searchTerm.toLowerCase()) || (grant.description ?? '').toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCategory = category === 'all' || grant.category === category;
     return matchesSearch && matchesCategory;
   });
