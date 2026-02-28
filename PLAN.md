@@ -241,6 +241,15 @@ Here is a proposed sprint-based plan to build the MVP.
     *   Integrate the AI relevance scores and explanations into the grant list and detail pages.
     *   Add loading states and error handling for API calls.
 
+*   **Sprint 3.5: Grant Deep-Linking (Mock Phase — pre-Sprint 5 foundation).**
+    *   Add `slug` field to the `Grant` type in `types.ts` and hardcode human-readable slugs in `mockGrants.ts`.
+    *   Rename route param `:grantId` → `:slug`; update `GrantDetailPanel` to look up grants by `slug` instead of `id`.
+    *   Update all in-app navigation links (`/grants/${grant.id}` → `/grants/${grant.slug}`) across Dashboard, Search, and SavedGrants.
+    *   **Standalone deep-link mode:** `GrantDetailPanel` detects `location.state?.backgroundLocation`. If present → overlay on top of list (current behavior). If absent (direct link) → renders as a white full page with "← Search Grants" back link instead of a dimmed backdrop.
+    *   **Copy Link button** in panel footer: copies `{origin}/grants/{slug}` to clipboard with a toast confirmation. One click, no modal.
+    *   **Auth redirect for deep links:** before redirecting unauthenticated users to login, save the intended path to `sessionStorage`. After `INITIAL_SESSION` fires with a real session, read from `sessionStorage` and `navigate()` to the saved path. Clears `sessionStorage` entry after use.
+    *   *(Sprint 5 will swap the `mockGrants` lookup for a Supabase query and add the `slug` DB column — no further routing changes needed.)*
+
 *   **Sprint 4: Dashboard & Polish.**
     *   Build the Dashboard UI to aggregate top matches and upcoming deadlines.
     *   Refine the overall UI/UX, ensuring a responsive and professional look and feel.
@@ -249,6 +258,10 @@ Here is a proposed sprint-based plan to build the MVP.
 *   **Sprint 5: Real Data — Phase B1 (Federal + Structured APIs).**
     *   Apply schema migration: add `eligible_states`, `eligible_countries`, `cfda_number` to `grants`; add `state_code`, `country_code` to `organizations`; drop `source` CHECK constraint (see Section 6).
     *   Add `state_code` field to the Settings form (required for geographic filtering).
+    *   **Add `slug VARCHAR(255) UNIQUE NOT NULL` to `grants` table.** Slug format: `{slugified-funder}-{slugified-title}-{first-8-of-uuid}` — e.g., `ford-foundation-community-innovation-fund-a1b2c3d4`. Generated once at insert by a shared `generateGrantSlug(title, funder, id)` utility; never updated even if the grant title changes, so shared links remain stable. For Grants.gov ingestion, the `external_id` (opportunity number) is incorporated as the suffix instead of the UUID.
+    *   **Backfill slugs** for any records already in the DB before this migration (`UPDATE grants SET slug = ... WHERE slug IS NULL`).
+    *   **Generate slug in each ingestion adapter** — call `generateGrantSlug()` before every `upsert` into `grants`. Include `slug` in the upsert conflict resolution (do not overwrite an existing slug on re-sync).
+    *   **Switch `GrantDetailPanel` to fetch from Supabase** by slug: `supabase.from('grants').select('*, funders(name)').eq('slug', slug).single()`. Remove the `mockGrants` import.
     *   Build **Grants.gov adapter** (`server/ingest/GrantsGovAdapter.ts`):
         *   **Sync mode** (daily): paginated `v1/api/search2` REST calls — use `OpportunityID` as `external_id`.
         *   **Seed mode** (initial + weekly audit): streaming SAX parse of bulk XML extract (`.zip`). Route returns `202 Accepted` immediately; progress via Supabase Realtime on `ingestion_logs`.
@@ -637,7 +650,7 @@ Items identified during code review (Feb 2026). Ordered by priority.
 
 1.  **Move source files into `src/` directory.** All `.tsx`/`.ts` files currently live at the repo root. Standard Vite convention uses `src/`. Separate page-level components (`Dashboard`, `Search`, `Settings`, `SavedGrants`, `UserProfile`) into `src/pages/` and shared UI (`Header`, `Sidebar`, `GrantDraftingModal`, `icons`) into `src/components/`.
 
-2.  **Add React Router for URL-based navigation.** Currently the app uses a `View` state variable — the URL never changes. This breaks back/forward, bookmarking, deep linking, and page refresh. Adopt `react-router-dom` with `BrowserRouter` and clean URL routes. See **Section 9** for the full routing migration plan, colocation file structure, grant detail panel spec, and tab refresh diagnosis.
+2.  **Add React Router for URL-based navigation.** ✅ *Done Feb 2026.* Migrated from `View` state to React Router v6 with `BrowserRouter`. All pages colocated under `pages/` directory. Route guards (`RequireOrg`, `RequirePlatformAdmin`) implemented. See **Section 9** for full routing plan and **Section 13** for tab refresh diagnosis.
 
 3.  **Centralize Supabase data operations.** The Supabase client is called directly from 5 components (`App`, `Dashboard`, `Onboarding`, `Header`, `Auth`). Create a service layer (e.g., `src/services/dataService.ts`) or move data mutations behind Express routes to consolidate business logic, enable server-side validation, and reduce RLS surface area. The Onboarding flow (4 sequential inserts with no transaction/rollback) is the highest-risk area.
 
@@ -929,10 +942,11 @@ Items from the full codebase security + architecture review. Ordered by priority
 - [x] **Helmet security headers** — installed `helmet`, added `app.use(helmet())` to Express.
 - [x] **File upload validation** — `/api/generate-draft` now rejects non-PDF MIME types and caps at 5 files.
 - [x] **Swallowed errors** — `fetchSavedGrants` shows toast on error; `fetchOrgStats` logs all 3 query errors.
+- [x] **Tab refresh / full data re-fetch on token refresh** — Fixed Feb 2026. Supabase fires `TOKEN_REFRESHED` with a new session object every ~50 min, or immediately when returning to a backgrounded tab. Because `session` was in `fetchData`'s `useCallback` dep array, every token refresh caused `fetchData` to re-run, showing the loading spinner and appearing as a page reload. Fix: read session via `sessionRef` inside `fetchData` (same ref pattern used for `activeOrgId`); trigger `fetchData` via `sessionUserId` (`session?.user?.id`) which is stable across token refreshes. See Section 13.
 
 ### 🏗️ Architecture (done)
 - [x] **React Context** — extracted `AppContext` (session, userProfile, navigation, sidebar) and `OrgContext` (org profile, memberships, grant actions). Dashboard: 10 props → 0. Sidebar: 9 → 2. Header: 5 → 1. Search/SavedGrants/Settings/UserProfile/AdminLayout all prop-free.
-- [ ] **URL-based routing** — adopt React Router (see Phase M4 above).
+- [x] **URL-based routing** — React Router v6 adopted with BrowserRouter, pages/ colocation, and route guards. Done Feb 2026.
 - [x] **Parallelize `fetchData` queries** — steps 1+2 (profile + memberships) now run in parallel; steps 3+4 (org profile + member role) run in parallel after step 1.
 - [x] **Missing DB indexes** — added `pipeline_entries(organization_id, status)`, `organization_members(user_id)`, `projects(organization_id, status)`.
 - [x] **Compliance settings RLS** — replaced `for all` policy with separate INSERT/UPDATE/DELETE policies restricted to `admin` and `editor` roles.
@@ -957,6 +971,8 @@ Items from the full codebase security + architecture review. Ordered by priority
 - [ ] Grant cards have no semantic landmark structure; bookmark `title` attribute should also be `aria-label`.
 
 ### 🐛 Known Bugs (to diagnose & fix)
+
+- [x] **Page appears to reload on tab switch / return from background.** ✅ *Fixed Feb 2026.* Root cause: `session` (full Supabase session object) was in `fetchData`'s `useCallback` dep array. `TOKEN_REFRESHED` auth events produce a new session object with the same user ID but a new access token — enough to invalidate the callback, trigger the effect, and show the full-screen loading spinner. Felt like a page reload. Fix: `sessionRef` stores the current session for reads inside `fetchData`; `sessionUserId` (`session?.user?.id`) triggers the effect only on genuine user changes. See Section 13.
 
 - [x] **Grant matching always returns 0% / "AI analysis unavailable."** — Root causes identified and fixed:
   1. `Promise.all` over all grants simultaneously hit Gemini rate limits → all caught → all returned 0.
@@ -1308,25 +1324,24 @@ Full `grant.description` — not truncated. This is the detail view.
 
 ### Tab Refresh Issue
 
-**Symptom:** Switching to another browser tab and returning to Benvolo causes a full page reload, losing unsaved state (e.g., text being drafted in a modal).
+✅ *Diagnosed and fixed Feb 2026.*
 
-**Hypotheses (ordered by likelihood):**
+**Symptom:** Switching to another browser tab and returning to Benvolo caused a full-screen loading spinner and complete data re-fetch, appearing identical to a page reload. Reproduced locally and on Railway.
 
-1. **Railway container sleeping (most likely).** Railway hobby/starter plans put server containers to sleep after ~30 minutes of inactivity. When the browser re-connects on tab focus — either due to a Supabase Realtime reconnect attempt or a standard keep-alive — the container needs 1–3 seconds to wake. Some browsers interpret this stall as a failed navigation and reload the page.
-   - **Diagnosis:** Check the Railway dashboard for "sleep" events. Watch server logs on tab refocus — a cold-start log line confirms this. Also check whether the refresh correlates with idle time (tab inactive for 30+ min vs. 2 min).
-   - **Fix:** Upgrade to Railway's "Always On" plan, or add a keep-alive ping (e.g., a cron job or external uptime monitor hitting `/health` every 10 minutes to prevent sleep).
+**Root cause confirmed: Supabase `TOKEN_REFRESHED` invalidating `fetchData`.**
 
-2. **Supabase auth token expiry triggering a redirect.** The Supabase JS client auto-refreshes JWTs silently. If the auth token expires while the tab is backgrounded and the `onAuthStateChange` handler in `App.tsx` responds to the `SIGNED_OUT` / `TOKEN_REFRESHED` event by resetting navigation state (e.g., redirecting to `/` or re-running `fetchData`), it would look like a full page refresh.
-   - **Diagnosis:** Add `console.log('auth state change', event)` in the `onAuthStateChange` handler. Open DevTools before switching tabs, then return — check if an auth event fired around the time of the "refresh."
-   - **Fix:** Make the `onAuthStateChange` handler idempotent — re-running `fetchData` is fine, but it must not reset `currentView` or navigate away.
+Supabase auto-refreshes JWTs ~50 minutes into each session, and immediately when returning to a tab that was backgrounded during a pending refresh. The `onAuthStateChange` handler fired `TOKEN_REFRESHED` with a new session object — same user, same ID, but a new `access_token` and therefore a different JS object reference. Because `session` (the full object) was in `fetchData`'s `useCallback` dep array, every token refresh:
 
-3. **Browser bfcache eviction.** Browsers can evict backgrounded tabs from the back-forward cache under memory pressure, causing a full reload on refocus. Inconsistent and browser/OS-dependent.
-   - **Diagnosis:** Test across Chrome, Safari, and Firefox. If it only happens in one browser, bfcache is likely the cause.
-   - **Fix:** Ensure the app doesn't use `unload` event listeners (which disable bfcache). After React Router is added, use `window.addEventListener('pageshow', ...)` to detect bfcache restores vs. full reloads.
+1. Invalidated the `fetchData` callback (dep changed)
+2. Triggered the `useEffect` watching `fetchData`
+3. Called `fetchData()`, which set `setLoadingData(true)`
+4. Showed the full-screen "Loading your workspace…" spinner
+5. Re-fetched all data from scratch
 
-4. **Accidental dev-mode deployment.** If Railway is running `npm run dev` instead of `npm run build && node dist/server.js`, Vite's HMR websocket reconnect on focus could trigger a module reload that looks like a page refresh.
-   - **Diagnosis:** Check Railway build and start commands in `railway.toml` / Railway dashboard.
-   - **Fix:** Confirm start command is `node dist/server.js` (or `tsx server.ts` with `NODE_ENV=production`), not `vite` or `npm run dev`.
+**Fix applied (`App.tsx`):**
+- Added `sessionRef` to store the current session for reads inside `fetchData`, keeping it stable across token refreshes (same pattern used for `activeOrgId`)
+- Removed `session` from `fetchData`'s `useCallback` dep array; replaced with reads of `sessionRef.current` (aliased as `sess`)
+- Added `sessionUserId` (`session?.user?.id ?? null`) as the effect trigger — this primitive doesn't change on token refresh, only on actual sign-in/sign-out
 
-**Fix order:** Address Railway keep-alive first (fastest, no code change), then audit the `onAuthStateChange` handler, then investigate bfcache if the issue persists.
+**Regression introduced and fixed:** Two `session.user.id` references deeper in `fetchData` were missed in the initial fix — they were reading the stale `null` value from the closure, causing `userOrgs` to stay empty and triggering the onboarding screen. All three `session.user.id` references inside `fetchData` are now correctly reading from `sess.user.id`.
 

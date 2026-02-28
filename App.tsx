@@ -295,6 +295,17 @@ export default function App() {
     fetchData();
   }, [fetchData, sessionUserId]);
 
+  // After login, redirect to any deep-link path the user had originally visited.
+  // The path is saved to sessionStorage in the !session early return below.
+  useEffect(() => {
+    if (!sessionUserId) return;
+    const intended = sessionStorage.getItem('auth_redirect_path');
+    if (intended && intended !== '/') {
+      sessionStorage.removeItem('auth_redirect_path');
+      navigate(intended, { replace: true });
+    }
+  }, [sessionUserId, navigate]);
+
   // Handle org picker selection
   const handleSetActiveOrg = useCallback(async (orgId: string | null) => {
     setActiveOrgId(orgId);
@@ -431,6 +442,10 @@ export default function App() {
   }
 
   if (!session) {
+    // Save the intended deep-link path so we can redirect back after login
+    if (location.pathname && location.pathname !== '/') {
+      sessionStorage.setItem('auth_redirect_path', location.pathname);
+    }
     return (
       <>
         <Toaster richColors position="top-right" duration={5000} />
@@ -544,14 +559,17 @@ export default function App() {
                   <Route path="audit-log" element={<AdminAuditLog />} />
                 </Route>
 
+                {/* Grant detail — standalone deep-link mode (no backgroundLocation) */}
+                <Route path="/grants/:slug" element={<GrantDetailPanel />} />
+
                 {/* Catch-all → dashboard */}
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Routes>
 
-              {/* Grant detail panel — rendered as an overlay on top of the current list page */}
+              {/* Grant detail panel — overlay mode (navigated from a list page) */}
               {backgroundLocation && (
                 <Routes>
-                  <Route path="/grants/:grantId" element={<GrantDetailPanel />} />
+                  <Route path="/grants/:slug" element={<GrantDetailPanel />} />
                 </Routes>
               )}
             </main>

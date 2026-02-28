@@ -169,6 +169,12 @@ export type GrantSource =
 
 export interface Grant {
   id: string;
+  /**
+   * URL-safe identifier for deep-linking. Format: {funder-slug}-{title-slug}-{id-suffix}
+   * Generated once at insert, never updated — shared links remain stable even if title changes.
+   * Sprint 5: will be a UNIQUE NOT NULL column in the grants DB table.
+   */
+  slug?: string;
   title: string;
   description?: string | null;
 

@@ -1,10 +1,9 @@
 import React from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import type { Grant } from '../types';
 import { BookmarkIcon } from './icons';
 
 // ─── ScoreBadge ────────────────────────────────────────────────────────────────
-// Colour-coded match percentage pill. Pass a number for a scored grant or
-// 'pending' for a grant that hasn't been evaluated against the org yet.
 const ScoreBadge: React.FC<{ score: number | 'pending' }> = ({ score }) => {
   if (score === 'pending') {
     return (
@@ -36,6 +35,9 @@ const ScoreBadge: React.FC<{ score: number | 'pending' }> = ({ score }) => {
 //   SavedGrants:             showCategory + onToggleSave + matchPending (when org is active)
 //
 // Badge priority: matchScore (scored) > matchPending (not yet evaluated) > nothing (no org context)
+//
+// Title click: navigates to /grants/:slug using React Router background location pattern
+// so the current list page stays rendered behind the detail panel.
 
 export interface GrantCardProps {
   grant: Grant;
@@ -68,9 +70,10 @@ const GrantCard: React.FC<GrantCardProps> = ({
   showCategory = false,
   matchPending = false,
 }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
   const bookmarkDisabled = !onToggleSave;
 
-  // Resolve which badge (if any) to render in the header.
   const scoreBadge =
     matchScore !== undefined ? (
       <ScoreBadge score={matchScore} />
@@ -78,12 +81,31 @@ const GrantCard: React.FC<GrantCardProps> = ({
       <ScoreBadge score="pending" />
     ) : null;
 
+  const handleTitleClick = () => {
+    if (!grant.slug) return;
+    navigate(`/grants/${grant.slug}`, {
+      state: { backgroundLocation: location },
+    });
+  };
+
+  const amount = grant.amount ?? grant.amount_max ?? grant.amount_min ?? 0;
+  const deadline = grant.deadline;
+
   return (
     <div className="bg-white p-6 rounded-lg shadow-sm border border-slate-200 hover:shadow-md transition-shadow relative">
       {/* ── Header: title + funder + optional score badge ── */}
       <div className="flex justify-between items-start pr-10">
         <div className="min-w-0 mr-3">
-          <h3 className="text-lg font-bold text-primary">{grant.title}</h3>
+          {grant.slug ? (
+            <button
+              onClick={handleTitleClick}
+              className="text-lg font-bold text-primary hover:underline text-left"
+            >
+              {grant.title}
+            </button>
+          ) : (
+            <h3 className="text-lg font-bold text-primary">{grant.title}</h3>
+          )}
           <p className="text-sm text-slate-500">{grant.funder}</p>
         </div>
         {scoreBadge}
@@ -122,16 +144,18 @@ const GrantCard: React.FC<GrantCardProps> = ({
           <p className="text-slate-600 font-medium">
             Amount:{' '}
             <span className="text-green-600 font-semibold">
-              ${grant.amount.toLocaleString()}
+              ${amount.toLocaleString()}
             </span>
           </p>
-          <p className="text-slate-600 font-medium">
-            Deadline:{' '}
-            <span className="text-red-600 font-semibold">
-              {new Date(grant.deadline).toLocaleDateString()}
-            </span>
-          </p>
-          {showCategory && (
+          {deadline && (
+            <p className="text-slate-600 font-medium">
+              Deadline:{' '}
+              <span className="text-red-600 font-semibold">
+                {new Date(deadline).toLocaleDateString()}
+              </span>
+            </p>
+          )}
+          {showCategory && grant.category && (
             <span className="font-medium bg-slate-100 text-slate-700 px-2 py-1 rounded-md">
               {grant.category}
             </span>

@@ -1,8 +1,8 @@
 import type { Grant } from '../types';
 
 export const mockGrants: Grant[] = [
-  {
-    id: 'g1',
+  {  id: 'g1',
+    slug: 'innovate-foundation-future-of-tech-innovation-grant-g1',
     title: 'Future of Tech Innovation Grant',
     funder: 'Innovate Foundation',
     description: 'Funding for early-stage startups working on disruptive technologies in AI, blockchain, and IoT.',
@@ -13,8 +13,8 @@ export const mockGrants: Grant[] = [
     source: 'Innovate Foundation Website',
     source_url: 'https://example.com/innovate-foundation/tech-grant'
   },
-  {
-    id: 'g2',
+  {  id: 'g2',
+    slug: 'healthcare-for-all-community-health-initiative-g2',
     title: 'Community Health Initiative',
     funder: 'Healthcare for All',
     description: 'Supports non-profits providing direct healthcare services to underserved communities.',
@@ -25,8 +25,8 @@ export const mockGrants: Grant[] = [
     source: 'Healthcare for All Portal',
     source_url: 'https://example.com/healthcare-for-all/community-initiative'
   },
-  {
-    id: 'g3',
+  {  id: 'g3',
+    slug: 'creative-futures-group-digital-arts-culture-fund-g3',
     title: 'Digital Arts & Culture Fund',
     funder: 'Creative Futures Group',
     description: 'Grants for artists and organizations using digital media to create immersive art experiences.',
@@ -37,8 +37,8 @@ export const mockGrants: Grant[] = [
     source: 'Creative Futures Website',
     source_url: 'https://example.com/creative-futures/digital-arts-fund'
   },
-  {
-    id: 'g4',
+  {  id: 'g4',
+    slug: 'green-earth-society-sustainable-agriculture-project-g4',
     title: 'Sustainable Agriculture Project',
     funder: 'Green Earth Society',
     description: 'Funding for research and implementation of sustainable farming practices.',
@@ -49,8 +49,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g4'
   },
-  {
-    id: 'g5',
+  {  id: 'g5',
+    slug: 'innovate-foundation-stem-education-for-youth-g5',
     title: 'STEM Education for Youth',
     funder: 'Innovate Foundation',
     description: 'Supports programs that provide STEM education to K-12 students in low-income areas.',
@@ -61,8 +61,8 @@ export const mockGrants: Grant[] = [
     source: 'Innovate Foundation Website',
     source_url: 'https://example.com/innovate-foundation/stem-grant'
   },
-  {
-    id: 'g6',
+  {  id: 'g6',
+    slug: 'healthcare-for-all-advanced-biomedical-research-grant-g6',
     title: 'Advanced Biomedical Research Grant',
     funder: 'Healthcare for All',
     description: 'Seed funding for novel research in gene therapy and personalized medicine.',
@@ -73,8 +73,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g6'
   },
-  {
-    id: 'g7',
+  {  id: 'g7',
+    slug: 'global-tech-philanthropy-ai-for-social-good-accelerator-g7',
     title: 'AI for Social Good Accelerator',
     funder: 'Global Tech Philanthropy',
     description: 'Accelerating startups building AI-powered tools that empower non-profits to operate more efficiently.',
@@ -85,8 +85,8 @@ export const mockGrants: Grant[] = [
     source: 'Global Tech Website',
     source_url: 'https://example.com/global-tech/ai-social-good'
   },
-  {
-    id: 'g8',
+  {  id: 'g8',
+    slug: 'open-knowledge-alliance-open-science-infrastructure-fund-g8',
     title: 'Open Science Infrastructure Fund',
     funder: 'Open Knowledge Alliance',
     description: 'Supporting the development of open-source tools and platforms that make scientific research more accessible and transparent.',
@@ -97,8 +97,8 @@ export const mockGrants: Grant[] = [
     source: 'Open Knowledge Alliance',
     source_url: 'https://example.com/oka/infrastructure'
   },
-  {
-    id: 'g9',
+  {  id: 'g9',
+    slug: 'national-science-foundation-nsf-sbir-phase-i-ai-driven-productivity-g9',
     title: 'SBIR Phase I: AI-Driven Productivity',
     funder: 'National Science Foundation (NSF)',
     description: 'Federal funding for small businesses conducting R&D on novel AI applications that enhance productivity in the service sector.',
@@ -109,8 +109,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g9'
   },
-  {
-    id: 'g10',
+  {  id: 'g10',
+    slug: 'the-digital-society-trust-civic-tech-enablement-award-g10',
     title: 'Civic Tech Enablement Award',
     funder: 'The Digital Society Trust',
     description: 'Awarded to technology companies creating affordable, scalable platforms that help civil society organizations navigate complex regulatory environments.',
@@ -121,8 +121,8 @@ export const mockGrants: Grant[] = [
     source: 'Digital Society Trust',
     source_url: 'https://example.com/dst/civic-tech'
   },
-  {
-    id: 'g11',
+  {  id: 'g11',
+    slug: 'venture-catalyst-partners-next-gen-saas-seed-fund-g11',
     title: 'Next-Gen SaaS Seed Fund',
     funder: 'Venture Catalyst Partners',
     description: 'Seed stage investment for high-growth SaaS platforms solving critical B2B pain points in niche markets.',
@@ -135,8 +135,8 @@ export const mockGrants: Grant[] = [
   },
 
   // --- Startup Grants (g12–g44) ---
-  {
-    id: 'g12',
+  {  id: 'g12',
+    slug: 'breakthrough-ventures-fund-deep-tech-founders-grant-g12',
     title: 'Deep Tech Founders Grant',
     funder: 'Breakthrough Ventures Fund',
     description: 'Non-dilutive funding for founders building hardware, robotics, or quantum computing products addressing real-world industrial challenges.',
@@ -147,8 +147,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/bvf/deep-tech-grant'
   },
-  {
-    id: 'g13',
+  {  id: 'g13',
+    slug: 'green-capital-alliance-climate-fintech-accelerator-award-g13',
     title: 'Climate Fintech Accelerator Award',
     funder: 'Green Capital Alliance',
     description: 'Supports startups building financial technology tools that help individuals and businesses measure, reduce, or offset their carbon footprint.',
@@ -159,8 +159,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/gca/climate-fintech'
   },
-  {
-    id: 'g14',
+  {  id: 'g14',
+    slug: 'equity-venture-lab-founders-of-color-innovation-prize-g14',
     title: 'Founders of Color Innovation Prize',
     funder: 'Equity Venture Lab',
     description: 'Cash prize and mentorship for underrepresented founders building scalable tech businesses across any vertical.',
@@ -171,8 +171,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/evl/founders-of-color'
   },
-  {
-    id: 'g15',
+  {  id: 'g15',
+    slug: 'usda-innovation-center-agri-tech-startup-stimulus-g15',
     title: 'Agri-Tech Startup Stimulus',
     funder: 'USDA Innovation Center',
     description: 'Federal stimulus for early-stage companies developing precision agriculture, supply chain traceability, or food waste reduction technology.',
@@ -183,8 +183,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g15'
   },
-  {
-    id: 'g16',
+  {  id: 'g16',
+    slug: 'mobility-2050-foundation-future-mobility-seed-grant-g16',
     title: 'Future Mobility Seed Grant',
     funder: 'Mobility 2050 Foundation',
     description: 'Funding for startups reimagining urban transportation through electric vehicles, micromobility, or autonomous transit solutions.',
@@ -195,8 +195,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/m2050/future-mobility'
   },
-  {
-    id: 'g17',
+  {  id: 'g17',
+    slug: 'luminary-learning-fund-edtech-innovation-award-g17',
     title: 'EdTech Innovation Award',
     funder: 'Luminary Learning Fund',
     description: 'Grants for startups building adaptive learning platforms, credentialing tools, or workforce training software.',
@@ -207,8 +207,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/llf/edtech-award'
   },
-  {
-    id: 'g18',
+  {  id: 'g18',
+    slug: 'national-cyber-alliance-cybersecurity-startup-catalyst-g18',
     title: 'Cybersecurity Startup Catalyst',
     funder: 'National Cyber Alliance',
     description: 'Non-dilutive funding and lab access for startups developing zero-trust security architectures, threat intelligence platforms, or identity verification tools.',
@@ -219,8 +219,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g18'
   },
-  {
-    id: 'g19',
+  {  id: 'g19',
+    slug: 'shebuilds-foundation-women-in-entrepreneurship-grant-g19',
     title: 'Women in Entrepreneurship Grant',
     funder: 'SheBuilds Foundation',
     description: 'Unrestricted grant for women-led startups in technology, engineering, or manufacturing sectors.',
@@ -231,8 +231,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/shebuilds/entrepreneurship'
   },
-  {
-    id: 'g20',
+  {  id: 'g20',
+    slug: 'orbital-futures-initiative-space-economy-seed-award-g20',
     title: 'Space Economy Seed Award',
     funder: 'Orbital Futures Initiative',
     description: 'Seed-stage funding for startups commercializing satellite data, launch services, or in-space manufacturing capabilities.',
@@ -243,8 +243,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/ofi/space-economy'
   },
-  {
-    id: 'g21',
+  {  id: 'g21',
+    slug: 'department-of-commerce-supply-chain-resilience-grant-g21',
     title: 'Supply Chain Resilience Grant',
     funder: 'Department of Commerce',
     description: 'Federal funding for startups developing software or hardware solutions that strengthen domestic supply chains against disruption.',
@@ -255,8 +255,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g21'
   },
-  {
-    id: 'g22',
+  {  id: 'g22',
+    slug: 'energy-transition-partners-cleantech-prototype-fund-g22',
     title: 'Cleantech Prototype Fund',
     funder: 'Energy Transition Partners',
     description: 'Prototype-stage funding for startups building grid-scale energy storage, green hydrogen production, or next-generation solar solutions.',
@@ -267,8 +267,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/etp/cleantech-fund'
   },
-  {
-    id: 'g23',
+  {  id: 'g23',
+    slug: 'mindful-futures-foundation-mental-health-tech-pilot-grant-g23',
     title: 'Mental Health Tech Pilot Grant',
     funder: 'Mindful Futures Foundation',
     description: 'Supports startups building consumer or clinician-facing mental health applications, including teletherapy, digital CBT, and mood-tracking tools.',
@@ -279,8 +279,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/mff/mental-health-tech'
   },
-  {
-    id: 'g24',
+  {  id: 'g24',
+    slug: 'commerce-innovation-fund-b2b-marketplace-seed-grant-g24',
     title: 'B2B Marketplace Seed Grant',
     funder: 'Commerce Innovation Fund',
     description: 'Seed funding for startups building vertical B2B marketplaces that digitize fragmented industries such as construction, wholesale, or manufacturing.',
@@ -291,8 +291,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/cif/b2b-marketplace'
   },
-  {
-    id: 'g25',
+  {  id: 'g25',
+    slug: 'american-rural-development-fund-rural-innovation-challenge-g25',
     title: 'Rural Innovation Challenge',
     funder: 'American Rural Development Fund',
     description: 'Challenge grant for startups addressing economic, healthcare, or infrastructure challenges in rural America.',
@@ -303,8 +303,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g25'
   },
-  {
-    id: 'g26',
+  {  id: 'g26',
+    slug: 'built-environment-ventures-proptech-founders-award-g26',
     title: 'PropTech Founders Award',
     funder: 'Built Environment Ventures',
     description: 'Non-dilutive grant for startups using AI or data analytics to transform real estate search, mortgage underwriting, or property management.',
@@ -315,8 +315,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/bev/proptech-award'
   },
-  {
-    id: 'g27',
+  {  id: 'g27',
+    slug: 'financial-access-initiative-inclusive-fintech-grant-g27',
     title: 'Inclusive Fintech Grant',
     funder: 'Financial Access Initiative',
     description: 'Funding for startups expanding access to credit, savings, or insurance products for underbanked and unbanked populations.',
@@ -327,8 +327,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/fai/inclusive-fintech'
   },
-  {
-    id: 'g28',
+  {  id: 'g28',
+    slug: 'access-to-justice-foundation-legal-tech-startup-fund-g28',
     title: 'Legal Tech Startup Fund',
     funder: 'Access to Justice Foundation',
     description: 'Supports startups developing affordable legal tools for individuals, small businesses, or public defenders.',
@@ -339,8 +339,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/atj/legal-tech-fund'
   },
-  {
-    id: 'g29',
+  {  id: 'g29',
+    slug: 'department-of-energy-arpa-e-quantum-computing-commercialization-grant-g29',
     title: 'Quantum Computing Commercialization Grant',
     funder: 'Department of Energy — ARPA-E',
     description: 'Federal grant for startups translating quantum computing research into commercial applications in materials science, logistics, or drug discovery.',
@@ -351,8 +351,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g29'
   },
-  {
-    id: 'g30',
+  {  id: 'g30',
+    slug: 'digital-media-growth-fund-creator-economy-startup-prize-g30',
     title: 'Creator Economy Startup Prize',
     funder: 'Digital Media Growth Fund',
     description: 'Prize for startups building monetization, analytics, or community management tools for independent content creators.',
@@ -363,8 +363,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/dmgf/creator-economy'
   },
-  {
-    id: 'g31',
+  {  id: 'g31',
+    slug: 'future-of-work-alliance-hr-tech-innovation-fund-g31',
     title: 'HR Tech Innovation Fund',
     funder: 'Future of Work Alliance',
     description: 'Grants for startups improving employee experience, skills development, benefits navigation, or workforce analytics for mid-market employers.',
@@ -375,8 +375,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/fwa/hr-tech-fund'
   },
-  {
-    id: 'g32',
+  {  id: 'g32',
+    slug: 'afwerx-defense-innovation-seed-award-g32',
     title: 'Defense Innovation Seed Award',
     funder: 'AFWERX',
     description: 'DoD-affiliated funding for startups developing dual-use technologies in autonomy, cybersecurity, logistics, or sensing.',
@@ -387,8 +387,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g32'
   },
-  {
-    id: 'g33',
+  {  id: 'g33',
+    slug: 'blue-horizon-foundation-ocean-economy-accelerator-grant-g33',
     title: 'Ocean Economy Accelerator Grant',
     funder: 'Blue Horizon Foundation',
     description: 'Funding for startups developing sustainable aquaculture, ocean monitoring, or blue energy technologies.',
@@ -399,8 +399,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/bhf/ocean-economy'
   },
-  {
-    id: 'g34',
+  {  id: 'g34',
+    slug: 'commerce-forward-initiative-retail-tech-disruption-grant-g34',
     title: 'Retail Tech Disruption Grant',
     funder: 'Commerce Forward Initiative',
     description: 'Non-dilutive funding for startups reimagining the retail experience through AR fitting rooms, dynamic pricing, or supply chain visibility tools.',
@@ -411,8 +411,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/cfi/retail-tech'
   },
-  {
-    id: 'g35',
+  {  id: 'g35',
+    slug: 'future-labor-institute-workforce-automation-transition-fund-g35',
     title: 'Workforce Automation Transition Fund',
     funder: 'Future Labor Institute',
     description: 'Funding for startups helping workers displaced by automation to reskill, find new employment, or launch micro-enterprises.',
@@ -423,8 +423,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/fli/automation-transition'
   },
-  {
-    id: 'g36',
+  {  id: 'g36',
+    slug: 'devtools-collective-infrastructure-saas-grant-g36',
     title: 'Infrastructure SaaS Grant',
     funder: 'Devtools Collective',
     description: 'Grant for developer tooling, platform infrastructure, or DevSecOps startups improving the reliability, security, or cost of cloud software delivery.',
@@ -435,8 +435,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/dc/infra-saas-grant'
   },
-  {
-    id: 'g37',
+  {  id: 'g37',
+    slug: 'department-of-transportation-smart-city-challenge-award-g37',
     title: 'Smart City Challenge Award',
     funder: 'Department of Transportation',
     description: 'Federal challenge award for startups piloting smart city technologies in partnership with a US municipality.',
@@ -447,8 +447,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g37'
   },
-  {
-    id: 'g38',
+  {  id: 'g38',
+    slug: 'companion-animal-health-fund-pet-tech-innovation-prize-g38',
     title: 'Pet Tech Innovation Prize',
     funder: 'Companion Animal Health Fund',
     description: 'Prize for startups developing wearables, telehealth, or diagnostic tools for companion animal health and wellness.',
@@ -459,8 +459,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/cahf/pet-tech'
   },
-  {
-    id: 'g39',
+  {  id: 'g39',
+    slug: 'circular-economy-fund-zero-waste-startup-grant-g39',
     title: 'Zero-Waste Startup Grant',
     funder: 'Circular Economy Fund',
     description: 'Funding for startups building packaging alternatives, reverse logistics platforms, or industrial composting solutions.',
@@ -471,8 +471,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/cef/zero-waste'
   },
-  {
-    id: 'g40',
+  {  id: 'g40',
+    slug: 'robotics-ai-trust-autonomous-systems-seed-grant-g40',
     title: 'Autonomous Systems Seed Grant',
     funder: 'Robotics & AI Trust',
     description: 'Seed funding for startups building autonomous drones, warehouse robots, or self-driving industrial vehicles.',
@@ -483,8 +483,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/rat/autonomous-systems'
   },
-  {
-    id: 'g41',
+  {  id: 'g41',
+    slug: 'extended-reality-collective-gaming-xr-innovation-fund-g41',
     title: 'Gaming & XR Innovation Fund',
     funder: 'Extended Reality Collective',
     description: 'Supports startups building next-generation gaming engines, VR/AR enterprise training tools, or immersive storytelling platforms.',
@@ -495,8 +495,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/erc/gaming-xr-fund'
   },
-  {
-    id: 'g42',
+  {  id: 'g42',
+    slug: 'data-for-good-initiative-impact-measurement-startup-award-g42',
     title: 'Impact Measurement Startup Award',
     funder: 'Data for Good Initiative',
     description: 'Award for startups building tools that help organizations quantify and report their social, environmental, or governance impact.',
@@ -507,8 +507,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/dgi/impact-measurement'
   },
-  {
-    id: 'g43',
+  {  id: 'g43',
+    slug: 'healthspan-ventures-longevity-tech-seed-fund-g43',
     title: 'Longevity Tech Seed Fund',
     funder: 'Healthspan Ventures',
     description: 'Seed funding for startups using biomarkers, digital therapeutics, or lifestyle interventions to extend healthy human lifespan.',
@@ -519,8 +519,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/hv/longevity-seed'
   },
-  {
-    id: 'g44',
+  {  id: 'g44',
+    slug: 'global-communication-foundation-localization-language-tech-grant-g44',
     title: 'Localization & Language Tech Grant',
     funder: 'Global Communication Foundation',
     description: 'Funding for startups building real-time translation, language learning, or multilingual customer support tools for global markets.',
@@ -533,8 +533,8 @@ export const mockGrants: Grant[] = [
   },
 
   // --- Nonprofit Grants (g45–g77) ---
-  {
-    id: 'g45',
+  {  id: 'g45',
+    slug: 'big-brothers-big-sisters-national-fund-youth-mentorship-program-grant-g45',
     title: 'Youth Mentorship Program Grant',
     funder: 'Big Brothers Big Sisters National Fund',
     description: 'Supports nonprofits running structured 1:1 and group mentorship programs for at-risk youth aged 6–18.',
@@ -545,8 +545,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/bbbsnf/youth-mentorship'
   },
-  {
-    id: 'g46',
+  {  id: 'g46',
+    slug: 'w-k-kellogg-foundation-food-sovereignty-initiative-g46',
     title: 'Food Sovereignty Initiative',
     funder: 'W.K. Kellogg Foundation',
     description: 'Grants for nonprofits expanding access to healthy, culturally appropriate food in low-income communities through community gardens, food co-ops, or food pantries.',
@@ -557,8 +557,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/wkkf/food-sovereignty'
   },
-  {
-    id: 'g47',
+  {  id: 'g47',
+    slug: 'international-rescue-foundation-refugee-resettlement-support-grant-g47',
     title: 'Refugee Resettlement Support Grant',
     funder: 'International Rescue Foundation',
     description: 'Funding for nonprofits providing case management, employment assistance, language training, and housing support to newly arrived refugees.',
@@ -569,8 +569,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/irf/refugee-resettlement'
   },
-  {
-    id: 'g48',
+  {  id: 'g48',
+    slug: 'epa-office-of-environmental-justice-environmental-justice-community-fund-g48',
     title: 'Environmental Justice Community Fund',
     funder: 'EPA Office of Environmental Justice',
     description: 'Federal grant supporting nonprofits addressing disproportionate environmental and health burdens in overburdened communities, including pollution, toxic exposure, and climate vulnerability.',
@@ -581,8 +581,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g48'
   },
-  {
-    id: 'g49',
+  {  id: 'g49',
+    slug: 'national-housing-trust-affordable-housing-advocacy-grant-g49',
     title: 'Affordable Housing Advocacy Grant',
     funder: 'National Housing Trust',
     description: 'Supports nonprofits conducting research, policy advocacy, or community organizing to increase affordable housing supply in high-cost metros.',
@@ -593,8 +593,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/nht/housing-advocacy'
   },
-  {
-    id: 'g50',
+  {  id: 'g50',
+    slug: 'aauw-educational-foundation-girls-in-stem-scholarship-fund-g50',
     title: 'Girls in STEM Scholarship Fund',
     funder: 'AAUW Educational Foundation',
     description: 'Funding for nonprofits running hands-on STEM programming, camps, or scholarships specifically for girls in middle and high school.',
@@ -605,8 +605,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/aauw/girls-stem'
   },
-  {
-    id: 'g51',
+  {  id: 'g51',
+    slug: 'office-on-violence-against-women-ovw-domestic-violence-prevention-grant-g51',
     title: 'Domestic Violence Prevention Grant',
     funder: 'Office on Violence Against Women (OVW)',
     description: 'Federal funding for nonprofits providing shelter, legal advocacy, counseling, and prevention education for survivors of domestic violence.',
@@ -617,8 +617,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g51'
   },
-  {
-    id: 'g52',
+  {  id: 'g52',
+    slug: 'mozilla-foundation-digital-equity-capacity-building-grant-g52',
     title: 'Digital Equity Capacity Building Grant',
     funder: 'Mozilla Foundation',
     description: 'Supports nonprofits helping low-income households obtain devices, broadband access, and digital literacy skills.',
@@ -629,8 +629,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/mozilla/digital-equity'
   },
-  {
-    id: 'g53',
+  {  id: 'g53',
+    slug: 'macarthur-foundation-safety-and-justice-criminal-justice-reform-fellowship-g53',
     title: 'Criminal Justice Reform Fellowship',
     funder: 'MacArthur Foundation — Safety and Justice',
     description: 'Multi-year grant for nonprofits advancing policy reform, reentry services, or public defender capacity to reduce mass incarceration.',
@@ -641,8 +641,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/macarthur/safety-justice'
   },
-  {
-    id: 'g54',
+  {  id: 'g54',
+    slug: 'aarp-public-policy-institute-elder-care-innovation-grant-g54',
     title: 'Elder Care Innovation Grant',
     funder: 'AARP Public Policy Institute',
     description: 'Funding for nonprofits developing or scaling programs that reduce isolation, improve in-home care, or expand community resources for adults aged 65+.',
@@ -653,8 +653,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/aarp/elder-care'
   },
-  {
-    id: 'g55',
+  {  id: 'g55',
+    slug: 'american-red-cross-foundation-disaster-relief-preparedness-fund-g55',
     title: 'Disaster Relief Preparedness Fund',
     funder: 'American Red Cross Foundation',
     description: 'Capacity-building grants for local nonprofits developing community emergency response plans, disaster relief caches, or volunteer training programs.',
@@ -665,8 +665,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/redcross/disaster-preparedness'
   },
-  {
-    id: 'g56',
+  {  id: 'g56',
+    slug: 'administration-for-native-americans-tribal-community-development-grant-g56',
     title: 'Tribal Community Development Grant',
     funder: 'Administration for Native Americans',
     description: 'Federal funding for tribal organizations and nonprofits serving Native American communities in economic development, language preservation, or social services.',
@@ -677,8 +677,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g56'
   },
-  {
-    id: 'g57',
+  {  id: 'g57',
+    slug: 'nea-our-town-arts-access-for-all-grant-g57',
     title: 'Arts Access for All Grant',
     funder: 'NEA — Our Town',
     description: 'Federal arts funding for nonprofits using creative placemaking to strengthen community identity, improve public spaces, and build local arts economies.',
@@ -689,8 +689,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g57'
   },
-  {
-    id: 'g58',
+  {  id: 'g58',
+    slug: 'substance-abuse-and-mental-health-services-adminis-mental-health-first-aid-training-grant-g58',
     title: 'Mental Health First Aid Training Grant',
     funder: 'Substance Abuse and Mental Health Services Administration (SAMHSA)',
     description: 'Federal grant for nonprofits training community members, educators, and first responders in mental health first aid and crisis intervention.',
@@ -701,8 +701,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g58'
   },
-  {
-    id: 'g59',
+  {  id: 'g59',
+    slug: 'democracy-fund-civic-engagement-voter-access-grant-g59',
     title: 'Civic Engagement & Voter Access Grant',
     funder: 'Democracy Fund',
     description: 'Supports nonprofits running nonpartisan voter registration, civic education, or election administration reform initiatives.',
@@ -713,8 +713,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/democracy-fund/civic-engagement'
   },
-  {
-    id: 'g60',
+  {  id: 'g60',
+    slug: 'new-americans-initiative-immigrant-economic-integration-grant-g60',
     title: 'Immigrant Economic Integration Grant',
     funder: 'New Americans Initiative',
     description: 'Funding for nonprofits providing job training, small business support, and professional credential recognition services to immigrants and asylees.',
@@ -725,8 +725,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/nai/immigrant-integration'
   },
-  {
-    id: 'g61',
+  {  id: 'g61',
+    slug: 'barbara-bush-foundation-child-literacy-campaign-grant-g61',
     title: 'Child Literacy Campaign Grant',
     funder: 'Barbara Bush Foundation',
     description: 'Funding for nonprofits running evidence-based literacy programs for children in pre-K through 3rd grade, with a focus on phonics and reading fluency.',
@@ -737,8 +737,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/bbf/child-literacy'
   },
-  {
-    id: 'g62',
+  {  id: 'g62',
+    slug: 'bob-woodruff-foundation-veterans-employment-bridge-grant-g62',
     title: 'Veterans Employment Bridge Grant',
     funder: 'Bob Woodruff Foundation',
     description: 'Supports nonprofits providing resume assistance, skills translation, and job placement services to post-9/11 veterans transitioning to civilian careers.',
@@ -749,8 +749,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/bwf/veterans-employment'
   },
-  {
-    id: 'g63',
+  {  id: 'g63',
+    slug: 'robert-wood-johnson-foundation-substance-use-recovery-support-grant-g63',
     title: 'Substance Use Recovery Support Grant',
     funder: 'Robert Wood Johnson Foundation',
     description: 'Funding for nonprofits offering peer recovery coaching, naloxone distribution, or transitional housing for individuals in recovery from substance use disorders.',
@@ -761,8 +761,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/rwjf/substance-recovery'
   },
-  {
-    id: 'g64',
+  {  id: 'g64',
+    slug: 'health-resources-services-administration-hrsa-rural-health-outreach-grant-g64',
     title: 'Rural Health Outreach Grant',
     funder: 'Health Resources & Services Administration (HRSA)',
     description: 'Federal grant for nonprofits expanding primary care, dental, or behavioral health access in federally designated Health Professional Shortage Areas.',
@@ -773,8 +773,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g64'
   },
-  {
-    id: 'g65',
+  {  id: 'g65',
+    slug: 'national-wildlife-federation-environmental-education-fund-g65',
     title: 'Environmental Education Fund',
     funder: 'National Wildlife Federation',
     description: 'Grants for nonprofits delivering environmental science programming in schools, after-school settings, or summer camps.',
@@ -785,8 +785,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/nwf/env-education'
   },
-  {
-    id: 'g66',
+  {  id: 'g66',
+    slug: 'office-on-trafficking-in-persons-human-trafficking-prevention-grant-g66',
     title: 'Human Trafficking Prevention Grant',
     funder: 'Office on Trafficking in Persons',
     description: 'Federal funding for nonprofits delivering survivor-centered services, community awareness training, and labor trafficking prevention programs.',
@@ -797,8 +797,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g66'
   },
-  {
-    id: 'g67',
+  {  id: 'g67',
+    slug: 'jim-casey-youth-opportunities-initiative-foster-youth-transition-fund-g67',
     title: 'Foster Youth Transition Fund',
     funder: 'Jim Casey Youth Opportunities Initiative',
     description: 'Grants for nonprofits supporting young adults aged 18–24 aging out of foster care with housing stability, employment, and educational support.',
@@ -809,8 +809,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/jcyoi/foster-transition'
   },
-  {
-    id: 'g68',
+  {  id: 'g68',
+    slug: 'siemens-foundation-after-school-stem-club-grant-g68',
     title: 'After-School STEM Club Grant',
     funder: 'Siemens Foundation',
     description: 'Funding for nonprofits and schools running after-school robotics, coding, or engineering clubs for middle school students in underserved districts.',
@@ -821,8 +821,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/siemens/afterschool-stem'
   },
-  {
-    id: 'g69',
+  {  id: 'g69',
+    slug: 'aspen-institute-microenterprise-fund-micro-enterprise-development-grant-g69',
     title: 'Micro-Enterprise Development Grant',
     funder: 'Aspen Institute — Microenterprise Fund',
     description: 'Funding for CDFIs and nonprofits providing micro-loans, business coaching, and market access for entrepreneurs earning below 200% of the federal poverty level.',
@@ -833,8 +833,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/aspen/microenterprise'
   },
-  {
-    id: 'g70',
+  {  id: 'g70',
+    slug: 'institute-of-museum-and-library-services-imls-public-library-innovation-grant-g70',
     title: 'Public Library Innovation Grant',
     funder: 'Institute of Museum and Library Services (IMLS)',
     description: 'Federal funding for public libraries expanding digital literacy programming, makerspace infrastructure, or community meeting space for underserved patrons.',
@@ -845,8 +845,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g70'
   },
-  {
-    id: 'g71',
+  {  id: 'g71',
+    slug: 'susan-thompson-buffett-foundation-reproductive-health-access-grant-g71',
     title: 'Reproductive Health Access Grant',
     funder: 'Susan Thompson Buffett Foundation',
     description: 'Funding for nonprofits expanding access to contraception, STI testing, and reproductive health counseling in low-income and rural communities.',
@@ -857,8 +857,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/stbf/reproductive-health'
   },
-  {
-    id: 'g72',
+  {  id: 'g72',
+    slug: 'department-of-energy-solar-for-all-community-solar-development-grant-g72',
     title: 'Community Solar Development Grant',
     funder: 'Department of Energy — Solar for All',
     description: 'Federal funding for nonprofits developing community solar projects that deliver bill savings to low-income households.',
@@ -869,8 +869,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g72'
   },
-  {
-    id: 'g73',
+  {  id: 'g73',
+    slug: 'true-colors-united-lgbtq-youth-safe-space-grant-g73',
     title: 'LGBTQ+ Youth Safe Space Grant',
     funder: 'True Colors United',
     description: 'Supports nonprofits creating affirming environments, crisis services, and supportive housing for LGBTQ+ youth facing homelessness.',
@@ -881,8 +881,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/tcu/lgbtq-youth'
   },
-  {
-    id: 'g74',
+  {  id: 'g74',
+    slug: 'colgate-palmolive-foundation-oral-health-for-all-grant-g74',
     title: 'Oral Health for All Grant',
     funder: 'Colgate-Palmolive Foundation',
     description: 'Funding for nonprofits delivering mobile dental clinics, school-based sealant programs, or free dental care events in underserved communities.',
@@ -893,8 +893,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/cpf/oral-health'
   },
-  {
-    id: 'g75',
+  {  id: 'g75',
+    slug: 'packard-foundation-organizational-effectiveness-nonprofit-capacity-building-grant-g75',
     title: 'Nonprofit Capacity Building Grant',
     funder: 'Packard Foundation — Organizational Effectiveness',
     description: 'Operational support funding for nonprofits undertaking strategic planning, leadership transitions, technology upgrades, or financial management improvements.',
@@ -905,8 +905,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/packard/org-effectiveness'
   },
-  {
-    id: 'g76',
+  {  id: 'g76',
+    slug: 'endangered-language-fund-language-preservation-initiative-g76',
     title: 'Language Preservation Initiative',
     funder: 'Endangered Language Fund',
     description: 'Grants for nonprofits and tribal organizations working to document, revitalize, or teach endangered indigenous languages through recordings, curricula, and community programs.',
@@ -917,8 +917,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/elf/language-preservation'
   },
-  {
-    id: 'g77',
+  {  id: 'g77',
+    slug: 'second-chance-act-doj-prisoner-reentry-employment-grant-g77',
     title: 'Prisoner Reentry Employment Grant',
     funder: 'Second Chance Act — DOJ',
     description: 'Federal grant for nonprofits providing workforce development, transitional jobs, and employer engagement for individuals released from state or federal prison.',
@@ -931,8 +931,8 @@ export const mockGrants: Grant[] = [
   },
 
   // --- Biotech Grants (g78–g111) ---
-  {
-    id: 'g78',
+  {  id: 'g78',
+    slug: 'national-institutes-of-health-nih-sbir-phase-ii-crispr-therapeutic-development-g78',
     title: 'SBIR Phase II: CRISPR Therapeutic Development',
     funder: 'National Institutes of Health (NIH)',
     description: 'Federal funding for small businesses advancing CRISPR-based gene editing therapies from preclinical validation into IND-enabling studies for rare genetic diseases.',
@@ -943,8 +943,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g78'
   },
-  {
-    id: 'g79',
+  {  id: 'g79',
+    slug: 'barda-mrna-vaccine-platform-grant-g79',
     title: 'mRNA Vaccine Platform Grant',
     funder: 'BARDA',
     description: 'Federal funding for biotech companies developing next-generation mRNA vaccine platforms for pandemic preparedness targets identified by the WHO priority pathogen list.',
@@ -955,8 +955,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g79'
   },
-  {
-    id: 'g80',
+  {  id: 'g80',
+    slug: 'national-organization-for-rare-disorders-nord-rare-disease-research-initiative-g80',
     title: 'Rare Disease Research Initiative',
     funder: 'National Organization for Rare Disorders (NORD)',
     description: 'Grant funding for academic or industry researchers developing novel therapeutic strategies for diseases affecting fewer than 200,000 patients in the US.',
@@ -967,8 +967,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/nord/rare-disease-grant'
   },
-  {
-    id: 'g81',
+  {  id: 'g81',
+    slug: 'gates-foundation-global-health-ai-driven-drug-discovery-award-g81',
     title: 'AI-Driven Drug Discovery Award',
     funder: 'Gates Foundation — Global Health',
     description: 'Funding for biotechs applying machine learning to identify and validate novel drug targets for infectious diseases prevalent in low- and middle-income countries.',
@@ -979,8 +979,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/gatesf/ai-drug-discovery'
   },
-  {
-    id: 'g82',
+  {  id: 'g82',
+    slug: 'helmsley-charitable-trust-microbiome-therapeutics-seed-grant-g82',
     title: 'Microbiome Therapeutics Seed Grant',
     funder: 'Helmsley Charitable Trust',
     description: 'Seed-stage funding for companies developing live biotherapeutic products or microbiome-targeting small molecules for inflammatory bowel disease, Clostridioides difficile, or metabolic conditions.',
@@ -991,8 +991,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/hct/microbiome-therapeutics'
   },
-  {
-    id: 'g83',
+  {  id: 'g83',
+    slug: 'american-cancer-society-research-grant-oncology-biomarker-development-grant-g83',
     title: 'Oncology Biomarker Development Grant',
     funder: 'American Cancer Society — Research Grant',
     description: 'Funding for academic and industry researchers developing validated blood- or tissue-based biomarkers that predict response to cancer immunotherapy or targeted therapy.',
@@ -1003,8 +1003,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/acs/oncology-biomarker'
   },
-  {
-    id: 'g84',
+  {  id: 'g84',
+    slug: 'california-institute-for-regenerative-medicine-cir-stem-cell-manufacturing-scale-up-grant-g84',
     title: 'Stem Cell Manufacturing Scale-Up Grant',
     funder: 'California Institute for Regenerative Medicine (CIRM)',
     description: 'California state funding for companies scaling GMP-compatible manufacturing processes for pluripotent stem cell-derived cell therapies.',
@@ -1017,6 +1017,7 @@ export const mockGrants: Grant[] = [
   },
   {
     id: 'g85',
+    slug: 'alzheimers-drug-discovery-foundation-neurodegenerative-disease-drug-fund-g85',
     title: 'Neurodegenerative Disease Drug Fund',
     funder: 'Alzheimer\'s Drug Discovery Foundation',
     description: 'Funding for biotechs and academic labs developing drugs targeting the underlying mechanisms of Alzheimer\'s, Parkinson\'s, or ALS, including tau, alpha-synuclein, and TDP-43 pathways.',
@@ -1027,8 +1028,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/addf/neuro-drug-fund'
   },
-  {
-    id: 'g86',
+  {  id: 'g86',
+    slug: 'darpa-biological-technologies-office-synthetic-biology-innovation-grant-g86',
     title: 'Synthetic Biology Innovation Grant',
     funder: 'DARPA — Biological Technologies Office',
     description: 'DARPA funding for companies engineering biological systems for defense-relevant applications including biosensors, bioremediation, and on-demand biomanufacturing.',
@@ -1039,8 +1040,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g86'
   },
-  {
-    id: 'g87',
+  {  id: 'g87',
+    slug: 'wellcome-trust-diagnostics-for-neglected-tropical-diseases-g87',
     title: 'Diagnostics for Neglected Tropical Diseases',
     funder: 'Wellcome Trust',
     description: 'Funding for biotechs developing low-cost, point-of-care diagnostics for neglected tropical diseases including dengue, leishmaniasis, and schistosomiasis.',
@@ -1051,8 +1052,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/wellcome/neglected-diseases-diagnostics'
   },
-  {
-    id: 'g88',
+  {  id: 'g88',
+    slug: 'nci-small-business-innovation-research-precision-oncology-clinical-translation-grant-g88',
     title: 'Precision Oncology Clinical Translation Grant',
     funder: 'NCI — Small Business Innovation Research',
     description: 'SBIR funding for small biotechs advancing personalized cancer therapies — including CAR-T, ADCs, and tumor-infiltrating lymphocyte therapies — from Phase I into Phase II clinical trials.',
@@ -1063,8 +1064,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g88'
   },
-  {
-    id: 'g89',
+  {  id: 'g89',
+    slug: 'carb-x-antimicrobial-resistance-innovation-fund-g89',
     title: 'Antimicrobial Resistance Innovation Fund',
     funder: 'CARB-X',
     description: 'Non-dilutive global funding for early-stage biotechs developing novel antibiotics, phage therapies, or anti-virulence agents active against WHO priority drug-resistant pathogens.',
@@ -1075,8 +1076,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/carbx/amr-fund'
   },
-  {
-    id: 'g90',
+  {  id: 'g90',
+    slug: 'nih-national-human-genome-research-institute-proteomics-multi-omics-platform-grant-g90',
     title: 'Proteomics & Multi-Omics Platform Grant',
     funder: 'NIH — National Human Genome Research Institute',
     description: 'Federal funding for biotechs building next-generation proteomics, metabolomics, or multi-omics platforms that enable single-cell resolution of disease states.',
@@ -1089,6 +1090,7 @@ export const mockGrants: Grant[] = [
   },
   {
     id: 'g91',
+    slug: 'tara-health-foundation-womens-health-biotech-grant-g91',
     title: 'Women\'s Health Biotech Grant',
     funder: 'Tara Health Foundation',
     description: 'Funding for companies developing diagnostics, devices, or therapeutics specifically for women\'s health conditions that are historically underfunded, including endometriosis, PCOS, and postpartum depression.',
@@ -1099,8 +1101,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/thf/womens-health-biotech'
   },
-  {
-    id: 'g92',
+  {  id: 'g92',
+    slug: 'cystic-fibrosis-foundation-therapeutics-rna-therapeutics-catalyst-grant-g92',
     title: 'RNA Therapeutics Catalyst Grant',
     funder: 'Cystic Fibrosis Foundation Therapeutics',
     description: 'Milestone-based funding for companies developing RNA-based therapies, ASOs, or siRNA approaches targeting CF mutations beyond F508del.',
@@ -1111,8 +1113,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/cfft/rna-therapeutics'
   },
-  {
-    id: 'g93',
+  {  id: 'g93',
+    slug: 'fda-digital-health-center-of-excellence-digital-biomarker-validation-grant-g93',
     title: 'Digital Biomarker Validation Grant',
     funder: 'FDA — Digital Health Center of Excellence',
     description: 'Federal funding for companies validating wearable-derived digital biomarkers for use as primary or secondary endpoints in clinical trials for neurological, cardiac, or metabolic diseases.',
@@ -1123,8 +1125,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g93'
   },
-  {
-    id: 'g94',
+  {  id: 'g94',
+    slug: 'foundation-fighting-blindness-ophthalmology-gene-therapy-fund-g94',
     title: 'Ophthalmology Gene Therapy Fund',
     funder: 'Foundation Fighting Blindness',
     description: 'Funding for companies developing AAV-based or other gene therapy approaches for inherited retinal diseases including Leber congenital amaurosis, Stargardt disease, and retinitis pigmentosa.',
@@ -1135,8 +1137,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/ffb/ophthalmology-gene-therapy'
   },
-  {
-    id: 'g95',
+  {  id: 'g95',
+    slug: 'american-heart-association-innovative-project-awar-cardiovascular-disease-prevention-grant-g95',
     title: 'Cardiovascular Disease Prevention Grant',
     funder: 'American Heart Association — Innovative Project Award',
     description: 'Funding for biotechs pursuing novel preventive or therapeutic strategies targeting atherosclerosis, heart failure with preserved ejection fraction, or sudden cardiac death.',
@@ -1147,8 +1149,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/aha/cardiovascular-prevention'
   },
-  {
-    id: 'g96',
+  {  id: 'g96',
+    slug: 'juvenile-diabetes-research-foundation-jdrf-metabolic-disease-therapeutics-grant-g96',
     title: 'Metabolic Disease Therapeutics Grant',
     funder: 'Juvenile Diabetes Research Foundation (JDRF)',
     description: 'Funding for companies developing novel insulins, islet cell transplantation platforms, or immunomodulatory therapies for type 1 diabetes.',
@@ -1159,8 +1161,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/jdrf/metabolic-therapeutics'
   },
-  {
-    id: 'g97',
+  {  id: 'g97',
+    slug: 'brain-behavior-research-foundation-narsad-translational-neuroscience-seed-grant-g97',
     title: 'Translational Neuroscience Seed Grant',
     funder: 'Brain & Behavior Research Foundation — NARSAD',
     description: 'Seed funding for early-stage researchers and biotech scientists developing translational approaches to psychiatric disorders including schizophrenia, bipolar disorder, and treatment-resistant depression.',
@@ -1171,8 +1173,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/bbrf/translational-neuroscience'
   },
-  {
-    id: 'g98',
+  {  id: 'g98',
+    slug: 'department-of-defense-biotechnology-venture-initia-biomanufacturing-scale-up-grant-g98',
     title: 'Biomanufacturing Scale-Up Grant',
     funder: 'Department of Defense — Biotechnology Venture Initiative',
     description: 'DoD-supported grant for biotechs scaling domestic biomanufacturing capacity for biologics, biosimilars, or advanced therapy medicinal products relevant to national security.',
@@ -1183,8 +1185,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g98'
   },
-  {
-    id: 'g99',
+  {  id: 'g99',
+    slug: 'cancer-research-uk-commercial-partnerships-liquid-biopsy-commercialization-award-g99',
     title: 'Liquid Biopsy Commercialization Award',
     funder: 'Cancer Research UK — Commercial Partnerships',
     description: 'Funding for companies advancing ctDNA, CTC, or exosome-based liquid biopsy tests toward clinical-grade analytical validation and regulatory submission.',
@@ -1197,6 +1199,7 @@ export const mockGrants: Grant[] = [
   },
   {
     id: 'g100',
+    slug: 'st-baldricks-foundation-pediatric-oncology-drug-discovery-grant-g100',
     title: 'Pediatric Oncology Drug Discovery Grant',
     funder: 'St. Baldrick\'s Foundation',
     description: 'Funding for researchers and biotechs focused exclusively on developing new treatments for childhood cancers, with priority for pediatric-specific targets such as DIPG, neuroblastoma, and ALL.',
@@ -1207,8 +1210,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/stbaldricks/pediatric-oncology'
   },
-  {
-    id: 'g101',
+  {  id: 'g101',
+    slug: 'nih-national-cancer-institute-protein-degradation-platform-grant-g101',
     title: 'Protein Degradation Platform Grant',
     funder: 'NIH — National Cancer Institute',
     description: 'Federal SBIR funding for small biotechs developing PROTAC, molecular glue, or other targeted protein degradation technologies for oncology or neurodegeneration.',
@@ -1219,8 +1222,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g101'
   },
-  {
-    id: 'g102',
+  {  id: 'g102',
+    slug: 'wellcome-leap-r3-program-infectious-disease-rapid-response-grant-g102',
     title: 'Infectious Disease Rapid Response Grant',
     funder: 'Wellcome Leap — R3 Program',
     description: 'Accelerated funding for biotechs developing scalable, rapidly deployable medical countermeasures against novel or re-emerging infectious disease threats.',
@@ -1231,8 +1234,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/wellcome-leap/r3-program'
   },
-  {
-    id: 'g103',
+  {  id: 'g103',
+    slug: 'burroughs-wellcome-fund-epigenetics-therapeutic-development-grant-g103',
     title: 'Epigenetics Therapeutic Development Grant',
     funder: 'Burroughs Wellcome Fund',
     description: 'Funding for companies and investigators developing small molecule or biologic modulators of epigenetic targets (HDAC, BET, DNMT) for hematologic malignancies or solid tumors.',
@@ -1243,8 +1246,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/bwf/epigenetics-grant'
   },
-  {
-    id: 'g104',
+  {  id: 'g104',
+    slug: 'armed-forces-institute-of-regenerative-medicine-af-regenerative-medicine-bridging-grant-g104',
     title: 'Regenerative Medicine Bridging Grant',
     funder: 'Armed Forces Institute of Regenerative Medicine (AFIRM)',
     description: 'DoD-affiliated bridging grant for companies translating regenerative medicine technologies — including bioprinted tissue, acellular scaffolds, and growth factor delivery — toward wound care or reconstructive surgery applications.',
@@ -1255,8 +1258,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g104'
   },
-  {
-    id: 'g105',
+  {  id: 'g105',
+    slug: 'cancer-research-institute-technology-impact-award-immuno-oncology-combination-therapy-grant-g105',
     title: 'Immuno-Oncology Combination Therapy Grant',
     funder: 'Cancer Research Institute — Technology Impact Award',
     description: 'Funding for researchers developing rational combination immunotherapy strategies — including checkpoint inhibitors, oncolytic viruses, and cancer vaccines — backed by mechanistic biomarker hypotheses.',
@@ -1267,8 +1270,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/cri/immuno-oncology'
   },
-  {
-    id: 'g106',
+  {  id: 'g106',
+    slug: 'glenn-foundation-for-medical-research-aging-biology-translation-grant-g106',
     title: 'Aging Biology Translation Grant',
     funder: 'Glenn Foundation for Medical Research',
     description: 'Grants for biotechs translating basic aging biology insights — senolytics, NAD+ metabolism, mTOR inhibition — into clinical-stage interventions to delay age-related disease.',
@@ -1279,8 +1282,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/glenf/aging-biology'
   },
-  {
-    id: 'g107',
+  {  id: 'g107',
+    slug: 'pulmonary-fibrosis-foundation-pulmonary-fibrosis-drug-development-grant-g107',
     title: 'Pulmonary Fibrosis Drug Development Grant',
     funder: 'Pulmonary Fibrosis Foundation',
     description: 'Milestone-based funding for biotechs developing novel antifibrotic therapies, biomarkers, or patient stratification tools for IPF and related interstitial lung diseases.',
@@ -1291,8 +1294,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/pff/pulmonary-fibrosis-drug'
   },
-  {
-    id: 'g108',
+  {  id: 'g108',
+    slug: 'nsf-engineering-research-center-microfluidics-lab-on-chip-innovation-grant-g108',
     title: 'Microfluidics & Lab-on-Chip Innovation Grant',
     funder: 'NSF — Engineering Research Center',
     description: 'Federal funding for biotechs and engineering teams developing integrated microfluidic platforms for point-of-care diagnostics, single-cell analysis, or organ-on-chip disease modeling.',
@@ -1303,8 +1306,8 @@ export const mockGrants: Grant[] = [
     source: 'Grants.gov',
     source_url: 'https://grants.gov/example-id-g108'
   },
-  {
-    id: 'g109',
+  {  id: 'g109',
+    slug: 'arthritis-foundation-delivering-on-discovery-autoimmune-disease-biologic-grant-g109',
     title: 'Autoimmune Disease Biologic Grant',
     funder: 'Arthritis Foundation — Delivering on Discovery',
     description: 'Funding for companies developing next-generation biologics, JAK inhibitors, or cell therapies for rheumatoid arthritis, lupus, or axial spondyloarthritis.',
@@ -1315,8 +1318,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/af/autoimmune-biologic'
   },
-  {
-    id: 'g110',
+  {  id: 'g110',
+    slug: 'march-of-dimes-foundation-maternal-fetal-medicine-research-grant-g110',
     title: 'Maternal-Fetal Medicine Research Grant',
     funder: 'March of Dimes Foundation',
     description: 'Research funding for biotechs and academic investigators developing diagnostics or interventions for preterm birth, preeclampsia, and other maternal-fetal complications.',
@@ -1327,8 +1330,8 @@ export const mockGrants: Grant[] = [
     source: 'manual',
     source_url: 'https://example.com/mod/maternal-fetal-medicine'
   },
-  {
-    id: 'g111',
+  {  id: 'g111',
+    slug: 'chan-zuckerberg-initiative-biohub-single-cell-genomics-technology-grant-g111',
     title: 'Single-Cell Genomics Technology Grant',
     funder: 'Chan Zuckerberg Initiative — Biohub',
     description: 'Funding for companies developing novel single-cell sequencing chemistries, spatial transcriptomics platforms, or computational tools for multi-modal single-cell atlas construction.',
