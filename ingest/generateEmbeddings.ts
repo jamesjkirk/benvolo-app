@@ -4,10 +4,13 @@
  * Generates Gemini vector embeddings (`text-embedding-004`, 768 dimensions)
  * for all grants in the `grants` table that don't yet have one.
  *
- * Calls the Google AI REST API directly (bypassing the @google/genai SDK)
- * because the SDK v0.3.0 routes embedContent to `batchEmbedContents` which
- * is not supported for text-embedding-004. The direct REST call uses the
- * correct `embedContent` endpoint per text.
+ * Uses the Google AI REST API directly (bypassing the @google/genai SDK which
+ * routes to batchEmbedContents — not supported for text-embedding-004).
+ *
+ * text-embedding-004 only supports the single `embedContent` endpoint.
+ * We run EMBED_BATCH calls in parallel per round so throughput is still good
+ * (~50 concurrent calls finish in ~1–2s, well within the free-tier rate limit
+ * of 1,500 requests/minute for embedding models).
  *
  * Embedding text format:
  *   Title: {title}
@@ -27,13 +30,9 @@ import type { IngestResult } from './types.js';
 
 const SOURCE        = 'generate_embeddings';
 const MODEL         = 'text-embedding-004';
-const EMBED_BATCH   = 50;   // texts per batchEmbedContents call
+const EMBED_BATCH   = 50;   // parallel embedContent calls per round
 const FETCH_BATCH   = 500;  // rows per Supabase SELECT
-const RATE_DELAY_MS = 500;  // pause between API batches
-
-// Google AI REST endpoint for batch embedding
-const GEMINI_BATCH_EMBED_URL = (apiKey: string) =>
-  `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:batchEmbedContents?key=${apiKey}`;
+const ROUND_DELAY_MS = 200; // brief pause between parallel rounds
 
 // ─── Text builder ─────────────────────────────────────────────────────────────
 
@@ -53,21 +52,22 @@ function buildEmbedText(grant: {
   ].join('\n');
 }
 
-// ─── Direct REST call — bypasses SDK batchEmbedContents routing issues ────────
+// ─── Single embedContent REST call ────────────────────────────────────────────
+// text-embedding-004 supports embedContent (single text) but NOT batchEmbedContents.
+// Running them in parallel via Promise.all gives equivalent throughput.
 
-async function batchEmbed(texts: string[], apiKey: string): Promise<number[][]> {
-  const body = {
-    requests: texts.map(text => ({
+async function embedOne(text: string, apiKey: string): Promise<number[]> {
+  const url =
+    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:embedContent?key=${apiKey}`;
+
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
       model: `models/${MODEL}`,
       content: { parts: [{ text }] },
       taskType: 'SEMANTIC_SIMILARITY',
-    })),
-  };
-
-  const res = await fetch(GEMINI_BATCH_EMBED_URL(apiKey), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    }),
   });
 
   if (!res.ok) {
@@ -75,8 +75,8 @@ async function batchEmbed(texts: string[], apiKey: string): Promise<number[][]> 
     throw new Error(`got status: ${res.status} ${res.statusText}. ${errText}`);
   }
 
-  const data = await res.json() as { embeddings: Array<{ values: number[] }> };
-  return (data.embeddings ?? []).map(e => e.values ?? []);
+  const data = await res.json() as { embedding: { values: number[] } };
+  return data.embedding?.values ?? [];
 }
 
 // ─── Main export ──────────────────────────────────────────────────────────────
@@ -117,65 +117,73 @@ export async function runGenerateEmbeddings(
 
     console.log(
       `[GenerateEmbeddings] Processing ${grants.length} grants ` +
-      `(offset=${offset}, total embedded so far=${totalUpserted})`
+      `(offset=${offset}, embedded so far=${totalUpserted})`
     );
 
-    // Process in sub-batches for the Gemini API
+    // Process in parallel batches
     for (let i = 0; i < grants.length; i += EMBED_BATCH) {
       const batch = grants.slice(i, i + EMBED_BATCH);
       totalProcessed += batch.length;
 
-      const texts = batch.map(buildEmbedText);
-
-      let embeddings: number[][];
-      try {
-        embeddings = await batchEmbed(texts, apiKey);
-      } catch (err: any) {
-        console.error('[GenerateEmbeddings] Gemini API error:', err.message);
-        totalErrors += batch.length;
-        onProgress?.({ processed: totalProcessed, upserted: totalUpserted, errors: totalErrors });
-        continue;
-      }
-
-      // Write embeddings back — update embedding column only
-      const updates = batch
-        .map((grant, idx) => ({
-          id:        grant.id,
-          embedding: embeddings[idx],
-        }))
-        .filter(u => u.embedding && u.embedding.length === 768);
-
-      if (updates.length !== batch.length) {
-        console.warn(
-          `[GenerateEmbeddings] ${batch.length - updates.length} embeddings skipped (wrong dimension)`
-        );
-      }
-
-      const results = await Promise.all(
-        updates.map(u =>
-          supabase
-            .from('grants')
-            .update({ embedding: u.embedding })
-            .eq('id', u.id)
-        )
+      // Run all embedContent calls in parallel — one per grant
+      const results = await Promise.allSettled(
+        batch.map(grant => embedOne(buildEmbedText(grant), apiKey))
       );
 
-      const chunkErrors = results.filter(r => r.error).length;
-      if (chunkErrors > 0) {
-        const firstErr = results.find(r => r.error)!.error!;
-        console.error('[GenerateEmbeddings] DB update error:', firstErr.message);
-        totalErrors   += chunkErrors;
-        totalUpserted += updates.length - chunkErrors;
-      } else {
-        totalUpserted += updates.length;
+      // Pair results with grants; collect successful embeddings for DB write
+      const updates: { id: string; embedding: number[] }[] = [];
+      let batchErrors = 0;
+
+      for (let j = 0; j < results.length; j++) {
+        const result = results[j];
+        if (result.status === 'fulfilled' && result.value.length === 768) {
+          updates.push({ id: batch[j].id, embedding: result.value });
+        } else {
+          batchErrors++;
+          if (result.status === 'rejected') {
+            // Log first error only to avoid flooding
+            if (batchErrors === 1) {
+              console.error('[GenerateEmbeddings] Embed error:', result.reason?.message);
+            }
+          } else {
+            console.warn(
+              `[GenerateEmbeddings] Wrong dimension for grant ${batch[j].id}: ` +
+              `got ${result.status === 'fulfilled' ? result.value.length : 0}, expected 768`
+            );
+          }
+        }
+      }
+
+      totalErrors += batchErrors;
+
+      // Write successful embeddings back — update only the embedding column
+      if (updates.length > 0) {
+        const dbResults = await Promise.all(
+          updates.map(u =>
+            supabase
+              .from('grants')
+              .update({ embedding: u.embedding })
+              .eq('id', u.id)
+          )
+        );
+
+        const dbErrors = dbResults.filter(r => r.error).length;
+        if (dbErrors > 0) {
+          const firstErr = dbResults.find(r => r.error)!.error!;
+          console.error('[GenerateEmbeddings] DB update error:', firstErr.message);
+          totalErrors   += dbErrors;
+          totalUpserted += updates.length - dbErrors;
+        } else {
+          totalUpserted += updates.length;
+        }
       }
 
       onProgress?.({ processed: totalProcessed, upserted: totalUpserted, errors: totalErrors });
 
-      // Rate-limit pause between Gemini batches (skip after last)
+      // Brief pause between parallel rounds to stay well within rate limits
       const isLastBatch = i + EMBED_BATCH >= grants.length;
       if (!isLastBatch) {
-        await new Promise(r => setTimeout(r, RATE_DELAY_MS));
+        await new Promise(r => setTimeout(r, ROUND_DELAY_MS));
       }
     }
 
