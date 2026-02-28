@@ -159,13 +159,16 @@ interface RawRecord {
   OpportunityTitle: string;
   AgencyName: string;
   Description: string;
+  PostDate: string;
   CloseDate: string;
+  ArchiveDate: string;
   AwardCeiling: string;
   AwardFloor: string;
   CFDANumbers: string;
   EligibleApplicants: string;
   AdditionalInformationOnEligibility: string;
   CategoryOfFundingActivity: string;
+  FundingInstrumentType: string;
   URI: string;
 }
 
@@ -217,6 +220,9 @@ function normalizeRecord(raw: Partial<RawRecord>): NormalizedGrant | null {
     eligible_countries: ['US'],
     grant_status: 'active',
     last_synced_at: now,
+    posted_date:  parseGrantsGovDate(raw.PostDate    ?? ''),
+    archive_date: parseGrantsGovDate(raw.ArchiveDate ?? ''),
+    funding_type: raw.FundingInstrumentType?.trim() || null,
   };
 }
 

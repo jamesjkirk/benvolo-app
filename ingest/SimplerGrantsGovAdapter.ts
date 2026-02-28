@@ -38,19 +38,23 @@ interface ApiOpportunity {
   agency_name?: string;
   category?: string;
   summary?: {
-    short_description?: string;
-    description?: string;
+    // Confirmed field names from OpportunitySummaryV1Schema in HHS/simpler-grants-gov repo
+    summary_description?: string;          // main description text
     applicant_eligibility_description?: string;
-    close_date?: string;           // ISO date string or null
+    close_date?: string;
+    post_date?: string;
+    archive_date?: string;
     award_ceiling?: number | null;
     award_floor?: number | null;
-    cfda_numbers?: string[];
-    agency_name?: string;
-    applicant_types?: string[];
+    estimated_total_program_funding?: number | null;
     funding_categories?: string[];
+    funding_instruments?: string[];        // e.g. ['grant', 'cooperative_agreement']
+    applicant_types?: string[];
+    agency_contact_description?: string;
     is_forecast?: boolean;
-    post_date?: string;
+    cfda_numbers?: string[];               // may not exist; CFDA is via assistance_listings
   };
+  opportunity_assistance_listings?: Array<{ assistance_listing_number?: string }>;
   opportunity_status?: string;
   created_at?: string;
   updated_at?: string;
@@ -70,10 +74,9 @@ interface ApiResponse {
 
 function normalizeOpportunity(opp: ApiOpportunity): NormalizedGrant | null {
   const id = opp.opportunity_id?.trim();
-  const title = (opp.opportunity_title ?? opp.summary?.description ?? '').trim();
+  const title = (opp.opportunity_title ?? '').trim();
   const funder = (
     opp.agency_name ??
-    opp.summary?.agency_name ??
     opp.agency ??
     'Federal Grant'
   ).trim();
@@ -82,38 +85,46 @@ function normalizeOpportunity(opp: ApiOpportunity): NormalizedGrant | null {
 
   const slug = generateSimplerGovSlug(funder, title, id);
 
+  // summary_description is the correct field name per OpportunitySummaryV1Schema
   const description = (
-    opp.summary?.short_description ??
-    opp.summary?.description ??
+    opp.summary?.summary_description ??
     'See opportunity for full description.'
   ).trim();
 
   const eligibility = (
     opp.summary?.applicant_eligibility_description ??
-    (opp.summary?.applicant_types?.join(', ')) ??
+    opp.summary?.applicant_types?.join(', ') ??
     'See opportunity for eligibility details.'
   ).trim();
 
-  // close_date is ISO 8601 or YYYY-MM-DD — extract just the date part to match
-  // the Postgres `date` column type (do NOT pass a full timestamp).
-  let deadline: string | null = null;
-  if (opp.summary?.close_date) {
-    const raw = opp.summary.close_date;
-    // Take the first 10 chars ("YYYY-MM-DD") whether it's a full ISO string or already a date
-    const datePart = raw.slice(0, 10);
-    deadline = /^\d{4}-\d{2}-\d{2}$/.test(datePart) ? datePart : null;
-  }
+  // Helper: extract "YYYY-MM-DD" from any ISO string or date string
+  const toDateStr = (raw?: string | null): string | null => {
+    if (!raw) return null;
+    const part = raw.slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(part) ? part : null;
+  };
 
-  const amount_max = opp.summary?.award_ceiling ?? null;
-  const amount_min = opp.summary?.award_floor   ?? null;
+  const deadline     = toDateStr(opp.summary?.close_date);
+  const posted_date  = toDateStr(opp.summary?.post_date);
+  const archive_date = toDateStr(opp.summary?.archive_date);
 
-  // Category: use first funding category or the top-level category field
+  const amount_max = opp.summary?.award_ceiling               ?? null;
+  const amount_min = opp.summary?.award_floor                 ?? null;
+
+  // Use first funding_category; fall back to top-level category field
   const categoryRaw =
     opp.summary?.funding_categories?.[0] ?? opp.category ?? null;
 
+  // First funding instrument (e.g. 'grant', 'cooperative_agreement')
+  const funding_type = opp.summary?.funding_instruments?.[0] ?? null;
+
   const source_url = `https://simpler.grants.gov/opportunities/${id}`;
 
-  const cfda_number = opp.summary?.cfda_numbers?.[0] ?? null;
+  // CFDA / Assistance Listing — prefer assistance_listings array, fall back to summary field
+  const cfda_number =
+    opp.opportunity_assistance_listings?.[0]?.assistance_listing_number ??
+    opp.summary?.cfda_numbers?.[0] ??
+    null;
 
   const now = new Date().toISOString();
 
@@ -137,6 +148,9 @@ function normalizeOpportunity(opp: ApiOpportunity): NormalizedGrant | null {
     eligible_countries: ['US'],
     grant_status: 'active',
     last_synced_at: now,
+    posted_date,
+    archive_date,
+    funding_type,
   };
 }
 
@@ -172,6 +186,11 @@ async function fetchPage(
       'X-API-Key': apiKey,
     },
     body: JSON.stringify({
+      filters: {
+        opportunity_status: {
+          one_of: ['posted'],   // only currently open opportunities
+        },
+      },
       pagination: {
         page_offset: pageOffset,
         page_size: PAGE_SIZE,

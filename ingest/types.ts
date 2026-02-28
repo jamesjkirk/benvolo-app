@@ -73,6 +73,19 @@ export interface NormalizedGrant {
 
   /** ISO 8601 timestamp of this ingestion run. Written to last_synced_at column. */
   last_synced_at: string;
+
+  /** Date the opportunity was posted ("YYYY-MM-DD"). Used as daily delta-sync cursor. */
+  posted_date?: string | null;
+
+  /** Date the record will be fully archived by the source ("YYYY-MM-DD"). */
+  archive_date?: string | null;
+
+  /**
+   * Primary funding instrument type.
+   * e.g. 'grant' | 'cooperative_agreement' | 'procurement_contract' | 'other'
+   * Allows filtering out procurement contracts, which are rarely relevant to nonprofits.
+   */
+  funding_type?: string | null;
 }
 
 /** Progress reported by an adapter during a run. */
