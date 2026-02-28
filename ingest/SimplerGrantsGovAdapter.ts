@@ -117,8 +117,10 @@ function normalizeOpportunity(opp: ApiOpportunity): NormalizedGrant | null {
   const categoryRaw =
     opp.summary?.funding_categories?.[0] ?? opp.category ?? null;
 
-  // First funding instrument (e.g. 'grant', 'cooperative_agreement')
+  // First funding instrument (e.g. 'grant', 'cooperative_agreement').
+  // Skip procurement contracts — government purchasing vehicles nonprofits can't apply to.
   const funding_type = opp.summary?.funding_instruments?.[0] ?? null;
+  if (funding_type === 'procurement_contract') return null;
 
   const source_url = `https://simpler.grants.gov/opportunities/${id}`;
 
@@ -164,9 +166,14 @@ async function upsertBatch(
 ): Promise<{ upserted: number; errors: number }> {
   if (!batch.length) return { upserted: 0, errors: 0 };
 
+  // Strip `id` from the payload so the DB default (gen_random_uuid()) assigns UUIDs
+  // for new rows. On slug conflict the DO UPDATE SET won't touch `id`, keeping
+  // existing grant UUIDs stable across re-ingest runs.
+  const rows = batch.map(({ id: _id, ...rest }) => rest);
+
   const { error } = await supabase
     .from('grants')
-    .upsert(batch, { onConflict: 'slug' });
+    .upsert(rows, { onConflict: 'slug' });
 
   if (error) {
     console.error('[SimplerGrantsGovAdapter] upsert error:', error.message);

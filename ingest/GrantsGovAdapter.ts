@@ -79,6 +79,18 @@ const CATEGORY_MAP: Record<string, string> = {
   OZ: 'Opportunity Zones Assistance',
 };
 
+/**
+ * Maps raw FundingInstrumentType codes from the XML to consistent string values
+ * used across all sources. Keeps frontend filters (funding_type !== 'procurement_contract')
+ * working regardless of source.
+ */
+const FUNDING_TYPE_MAP: Record<string, string> = {
+  G:   'grant',
+  CA:  'cooperative_agreement',
+  PC:  'procurement_contract',
+  O:   'other',
+};
+
 const ELIGIBILITY_MAP: Record<string, string> = {
   '00': 'State governments',
   '01': 'County governments',
@@ -158,6 +170,7 @@ function findZipPath(): string | null {
 interface RawRecord {
   OpportunityID: string;
   OpportunityTitle: string;
+  OpportunityStatus: string;   // 'Posted' | 'Closed' | 'Archived' | 'Forecasted'
   AgencyName: string;
   Description: string;
   PostDate: string;
@@ -182,6 +195,17 @@ function normalizeRecord(raw: Partial<RawRecord>): NormalizedGrant | null {
 
   // Skip records with no usable title or ID
   if (!id || !title) return null;
+
+  // Only ingest actively posted opportunities — skip Closed, Archived, Forecasted, etc.
+  const status = raw.OpportunityStatus?.trim();
+  if (status && status !== 'Posted') return null;
+
+  // Normalize funding type; skip procurement contracts (government purchasing vehicles,
+  // not grants nonprofits can apply to — mirrors the filter in server.ts and the frontend)
+  const fundingType = FUNDING_TYPE_MAP[raw.FundingInstrumentType?.trim() ?? '']
+    ?? raw.FundingInstrumentType?.trim()
+    ?? null;
+  if (fundingType === 'procurement_contract') return null;
 
   const slug = generateGrantsGovSlug(funder ?? 'federal-grant', title, id);
   const deadline = parseGrantsGovDate(raw.CloseDate ?? '');
@@ -223,7 +247,7 @@ function normalizeRecord(raw: Partial<RawRecord>): NormalizedGrant | null {
     last_synced_at: now,
     posted_date:  parseGrantsGovDate(raw.PostDate    ?? ''),
     archive_date: parseGrantsGovDate(raw.ArchiveDate ?? ''),
-    funding_type: raw.FundingInstrumentType?.trim() || null,
+    funding_type: fundingType,
   };
 }
 
@@ -235,9 +259,14 @@ async function upsertBatch(
 ): Promise<{ upserted: number; errors: number }> {
   if (!batch.length) return { upserted: 0, errors: 0 };
 
+  // Strip `id` from the payload so the DB default (gen_random_uuid()) assigns UUIDs
+  // for new rows. On slug conflict the DO UPDATE SET won't touch `id`, keeping
+  // existing grant UUIDs stable across re-ingest runs.
+  const rows = batch.map(({ id: _id, ...rest }) => rest);
+
   const { error } = await supabase
     .from('grants')
-    .upsert(batch, { onConflict: 'slug' });
+    .upsert(rows, { onConflict: 'slug' });
 
   if (error) {
     console.error('[GrantsGovAdapter] upsert error:', error.message);

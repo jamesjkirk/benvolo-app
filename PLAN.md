@@ -9,18 +9,25 @@
 - Ingest pipeline scaffolded: `ingest/` directory, `GrantsGovAdapter`, `SimplerGrantsGovAdapter`, `generateGrantSlug`, `sources` registry
 - Schema updated: `slug UNIQUE`, `funder`, `country_code`, `state_code`, `posted_date`, `archive_date`, `funding_type`
 - Admin ingest UI: Sources + Maintenance sections, live progress, job history
-- HTML stripping: `htmlUtils.ts` applied at normalize time in all adapters + `cleanHtmlDescriptions` maintenance job
-- Gemini embedding pipeline: `generateEmbeddings.ts` using `text-embedding-004` (768d), batched 50/call
-- `procurement_contract` filter: server matching, Search, Dashboard
+- HTML stripping: `htmlUtils.ts` applied at normalize time in all adapters + `cleanHtmlDescriptions` maintenance job ✅ Ran successfully
+- Gemini embedding pipeline: `generateEmbeddings.ts` using `gemini-embedding-001` (768d via `outputDimensionality`), SDK batching
+  - ⚠️ Fixed: model was `text-embedding-004` (doesn't exist); use `gemini-embedding-001` instead
+  - ⚠️ Fixed: loop pagination now uses `.limit()` instead of `.range()` for scalability with thousands of grants
+  - ✅ Completed: **903 Simpler.Grants.gov grants** successfully embedded in ~20s
+- `procurement_contract` filter: server matching, Search, Dashboard, both adapters (normalized at ingest time)
+  - ⚠️ Added: `GrantsGovAdapter` now maps `FundingInstrumentType` codes (`G`/`CA`/`PC`/`O`) to consistent strings
+  - ⚠️ Added: `OpportunityStatus` filtering in `GrantsGovAdapter` (skip non-`Posted`)
+  - ⚠️ Added: `SimplerGrantsGovAdapter` now skips `procurement_contract` for consistency
+  - ⚠️ Fixed: Both adapters now strip `id` from upsert payload (let DB assign via `DEFAULT gen_random_uuid()`) — prevents ID churn on re-ingest
 - First live ingest: **903 open grants** from Simpler.Grants.gov (filtered to `posted` status)
 
 ### 🔲 Next Up
-1. **Run maintenance jobs**: Clean HTML → Generate Embeddings (Admin › Ingestion)
-2. **Grants.gov XML ingest**: Download `GrantsDBExtract*.zip` to `seed/`. Add `OpportunityStatus` to `RawRecord`, skip non-`Posted` records. Run ingestion for broader category coverage (arts, housing, community dev).
+1. ✅ **Run maintenance jobs**: Clean HTML → Generate Embeddings (Admin › Ingestion) — **COMPLETE** for 903 grants
+2. **Grants.gov XML ingest**: Download `GrantsDBExtract*.zip` to `seed/`. Run ingestion for ~10K+ posted opportunities from ~50K+ total (broader category coverage: arts, housing, community dev, etc.). Will populate pipeline_entries for matching.
 3. **Switch Search + Dashboard to Supabase**: Replace `mockGrants`. Update `Grant` type (`amount` → `amount_min`/`amount_max`), add Supabase queries with `grant_status = 'active'` + `funding_type != 'procurement_contract'` + deadline filter.
-4. **UI date/status filter**: Show only open grants once switched to real data.
-5. **Geographic pre-filter** in `processGrantsInBackground`.
-6. **DB cleanup**: `DELETE FROM pipeline_entries WHERE grant_id NOT IN (SELECT id::text FROM grants)`
+4. **UI date/status filter**: Show only open grants (deadline ≥ today OR no deadline) once switched to real data.
+5. **Geographic pre-filter** in `processGrantsInBackground` (skip grants where `eligible_states`/`eligible_countries` excludes the org).
+6. **DB cleanup**: `DELETE FROM pipeline_entries WHERE grant_id NOT IN (SELECT id::text FROM grants)` (after Supabase switch)
 
 ### 📋 Deferred
 - Nightly grant status job (`expired` / `archived` transitions)
