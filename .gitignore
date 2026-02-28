@@ -29,3 +29,10 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Claude Code internals
+.claude/worktrees/
+.claude/skills/
+
+# Supabase local temp files (project ref, version caches — not needed in source control)
+supabase/.temp/
