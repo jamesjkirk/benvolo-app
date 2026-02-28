@@ -285,6 +285,7 @@ Here is a proposed sprint-based plan to build the MVP.
     *   Manually flag top 50 funders with `has_grant_database = true` and `grant_database_url`.
     *   Build scrapers for top structured-DB foundations (Walton, Kellogg, Packard, Carnegie, Rockefeller, Kresge) as individual adapters.
     *   Add **Supabase CLI** as dev dependency (`supabase: ^2.x`); add `npm run db:diff` script for schema drift detection.
+    *   **Switch from `schema.sql` to migration-based workflow**: When a production branch and DB environment are created, adopt `supabase migrations` for all future schema changes. `schema.sql` remains the human-readable reference but new changes go through versioned migration files (`supabase/migrations/`). This enables auditable, repeatable deployments across dev/staging/prod environments.
 
 *   **Sprint 8: Phase 2 — AI-Assisted Application Generation.**
     *   Implement the "Draft with AI" feature (previously Sprint 5).

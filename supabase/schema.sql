@@ -287,6 +287,24 @@ begin
   alter table grants drop constraint if exists grants_source_check;
 end $$;
 
+-- Slug — stable, human-readable URL identifier for each grant.
+-- Format: {slugified-funder}-{slugified-title}-{first-8-of-uuid}
+-- Grants.gov exception: use the integer OpportunityID as the suffix instead of UUID.
+-- Simpler.Grants.gov: use first 8 chars of UUID opportunity_id as suffix.
+-- Generated once at insert by generateGrantSlug() utility; NEVER updated even if title changes.
+-- Nullable during Sprint 5 backfill period — all new rows must provide a slug via the adapter.
+-- A NOT NULL constraint can be added once all rows have been backfilled.
+do $$
+begin
+  if not exists (select 1 from information_schema.columns where table_name = 'grants' and column_name = 'slug') then
+    alter table grants add column slug text;
+  end if;
+end $$;
+
+-- Partial unique index: enforces uniqueness on non-null slugs.
+-- Partial (WHERE slug IS NOT NULL) allows the column to remain nullable during backfill.
+create unique index if not exists grants_slug_idx on grants(slug) where slug is not null;
+
 -- ============================================================
 -- 4. Application Pipeline
 -- ============================================================
