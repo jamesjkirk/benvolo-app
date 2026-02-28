@@ -91,37 +91,43 @@ NODE_ENV                   # Optional
    - ⚠️ **Added**: `OpportunityStatus` filtering (skip non-`Posted`)
    - ⚠️ **Added**: `FUNDING_TYPE_MAP` to normalize codes (`PC` → `'procurement_contract'`)
    - ⚠️ **Fixed**: `upsertBatch` strips `id` payload (let DB assign UUIDs, prevents ID churn on re-ingest)
+   - ⚠️ **Fixed**: Replaced `unzipper.Parse()` with `unzipper.Open.file()` (avoids backpressure stall)
+   - ⚠️ **Fixed**: `new SaxesParser({ xmlns: false })` — prevents Clark-notation element names breaking RECORD_ELEMENTS matching
+   - ✅ **Ran successfully**: **81,704 grants ingested** from Grants.gov XML in ~1m 17s
 3. `SimplerGrantsGovAdapter.ts` — REST API paginator, filtered to `posted` status only
    - ⚠️ **Added**: `procurement_contract` skip in `normalizeOpportunity` (consistency with XML adapter)
    - ⚠️ **Fixed**: `upsertBatch` strips `id` payload (let DB assign UUIDs, prevents ID churn on re-ingest)
+   - ✅ **Ran successfully**: 903 Simpler.Grants.gov grants ingested
 4. `generateGrantSlug.ts` — slug utilities for both sources
 5. `ingest/sources.ts` — adapter registry (source + maintenance tasks)
 6. `ingest/htmlUtils.ts` — HTML stripping utility
 7. `ingest/cleanHtmlDescriptions.ts` — maintenance job to fix existing records ✅ Ran successfully
 8. `ingest/generateEmbeddings.ts` — Gemini `gemini-embedding-001` embedding generator
    - ⚠️ **Fixed**: Corrected model name (`text-embedding-004` → `gemini-embedding-001`)
-   - ⚠️ **Fixed**: Loop pagination (`.limit()` instead of `.range()` for scalability)
-   - ✅ **Ran successfully**: 903 grants embedded in ~20s total
+   - ⚠️ **Fixed**: Loop pagination (`.limit()` instead of `.range()` for scalability with shrinking result set)
+   - ⚠️ **Added**: `withRetry()` exponential backoff (429 → 30s base, transient → 5s base, cap 2 min)
+   - ⚠️ **Added**: `DB_CONCURRENCY = 5` — parallel DB writes limited to avoid connection pool exhaustion
+   - ⚠️ **Added**: `SDK_BATCH = 50` and `ROUND_DELAY_MS = 2000` to stay under Gemini TPM limits
+   - ✅ **Partially ran**: ~46K of ~82K total grants embedded before Supabase Disk IO budget exhausted
 9. Schema: `slug UNIQUE`, `funder`, `country_code`, `state_code`, `posted_date`, `archive_date`, `funding_type` columns added
 10. Admin ingest routes in `server.ts` (`GET /sources`, `GET /jobs`, `POST /:source`)
 11. `AdminIngestion.tsx` — full UI with Sources + Maintenance sections, live progress, job history
 12. `procurement_contract` filter in `processGrantsInBackground`, Search, and Dashboard (normalized at ingest time)
-13. First successful run: **903 Simpler.Grants.gov grants** ingested, cleaned, and embedded
+13. Total grants in DB: **~82,607** (903 Simpler.Grants.gov + 81,704 Grants.gov XML)
 
 ### 🔲 Still To Do (Sprint 5)
-1. ✅ **Run maintenance jobs** — Clean HTML → Generate Embeddings on the 903 existing records. **COMPLETE**
-2. **Grants.gov XML ingest** — Download `GrantsDBExtract*.zip` to `seed/`, run ingestion. Will parse ~50K+ records, filter to ~10K+ `Posted` non-`procurement_contract` grants. Adds diversity (arts, housing, community dev, etc.) to the 903 NIH/NSF-heavy Simpler.Grants.gov records.
-3. **Switch Search + Dashboard to Supabase** — Replace `mockGrants` with real DB queries. Requires: Grant type update (`amount` → `amount_min`/`amount_max`), GrantCard updates, Supabase query with `grant_status = 'active'` and `funding_type != 'procurement_contract'` filters, pagination.
-4. **UI date/status filter** — Show only open grants (deadline ≥ today OR no deadline). Add to Search and Dashboard once switched to Supabase.
-5. **Geographic pre-filter** — In `processGrantsInBackground`: skip grants where `eligible_states`/`eligible_countries` excludes the org's `state_code`/`country_code`.
-6. **DB cleanup** — After Supabase switch: `DELETE FROM pipeline_entries WHERE grant_id NOT IN (SELECT id::text FROM grants)` (orphaned entries from any stale grant IDs).
-7. **Nightly status job** — Set `grant_status = 'expired'` where `deadline < now()`, `'archived'` where `archive_date < now()`.
+1. **Complete embeddings** — Re-run Generate Embeddings once Supabase Disk IO recovers. ~36K grants still have `embedding IS NULL`. Job auto-resumes (queries `.is('embedding', null)`). No code changes needed.
+2. **Switch Search + Dashboard to Supabase** — Replace `mockGrants` with real DB queries. Requires: Grant type update (`amount` → `amount_min`/`amount_max`), GrantCard updates, Supabase query with `grant_status = 'active'` and `funding_type != 'procurement_contract'` filters, pagination.
+3. **UI date/status filter** — Show only open grants (deadline ≥ today OR no deadline). Add to Search and Dashboard once switched to Supabase.
+4. **Geographic pre-filter** — In `processGrantsInBackground`: skip grants where `eligible_states`/`eligible_countries` excludes the org's `state_code`/`country_code`.
+5. **DB cleanup** — After Supabase switch: `DELETE FROM pipeline_entries WHERE grant_id NOT IN (SELECT id::text FROM grants)` (orphaned entries from any stale grant IDs).
+6. **Nightly status job** — Set `grant_status = 'expired'` where `deadline < now()`, `'archived'` where `archive_date < now()`.
 
 ### 📋 Deferred / Backlog
-- **Grants.gov XML status filtering** — Add `OpportunityStatus` to `RawRecord` in `GrantsGovAdapter.ts`, skip records where status is not `Posted`. (Currently no filter — XML dump includes all statuses.)
-- **Diversify beyond NIH/NSF** — Current 903 grants are 65% NIH/NSF (health + science). Grants.gov XML + additional sources will add arts, community dev, housing, etc.
+- **Diversify beyond NIH/NSF** — Original 903 grants were 65% NIH/NSF. Grants.gov XML has added arts, housing, community dev, etc. Embedding + switching to Supabase will expose this.
 - **Sparse amount data** — ~54% of grants have no `amount_min`/`amount_max`. This is inherent to federal posting behavior. UI should show "Award amount not specified" gracefully. Do NOT treat missing amounts as a matching penalty.
-- **Scoring performance** — 903 grants × 500ms = ~7.5 min per org matching run. Consider semantic pre-filtering (pgvector cosine search → top 50) before full Gemini scoring to reduce API calls dramatically.
+- **Scoring performance** — 82K grants × 500ms = impractical per-org run. Must add pgvector semantic pre-filter (top 50–100 by cosine similarity) before full Gemini scoring once embeddings are complete.
+- **Supabase Disk IO** — Free tier IO budget depleted by writing 768-float vectors to 82K rows. Consider upgrading Compute add-on or spreading embedding runs over multiple sessions (job auto-resumes).
 
 ---
 

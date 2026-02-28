@@ -13,27 +13,33 @@
 - Gemini embedding pipeline: `generateEmbeddings.ts` using `gemini-embedding-001` (768d via `outputDimensionality`), SDK batching
   - ⚠️ Fixed: model was `text-embedding-004` (doesn't exist); use `gemini-embedding-001` instead
   - ⚠️ Fixed: loop pagination now uses `.limit()` instead of `.range()` for scalability with thousands of grants
-  - ✅ Completed: **903 Simpler.Grants.gov grants** successfully embedded in ~20s
+  - ⚠️ Added: `withRetry()` exponential backoff for 429 / 502 / timeout / statement cancellation errors
+  - ⚠️ Added: `DB_CONCURRENCY = 5` limits parallel UPDATE calls (prevents Supabase connection pool exhaustion)
+  - ⚠️ Added: `SDK_BATCH = 50` + `ROUND_DELAY_MS = 2000` (keeps well under Gemini free-tier TPM limits)
+  - ✅ Partially complete: **~46K of ~82K grants embedded** — paused due to Supabase Disk IO budget exhaustion; re-run to resume automatically
 - `procurement_contract` filter: server matching, Search, Dashboard, both adapters (normalized at ingest time)
   - ⚠️ Added: `GrantsGovAdapter` now maps `FundingInstrumentType` codes (`G`/`CA`/`PC`/`O`) to consistent strings
   - ⚠️ Added: `OpportunityStatus` filtering in `GrantsGovAdapter` (skip non-`Posted`)
   - ⚠️ Added: `SimplerGrantsGovAdapter` now skips `procurement_contract` for consistency
   - ⚠️ Fixed: Both adapters now strip `id` from upsert payload (let DB assign via `DEFAULT gen_random_uuid()`) — prevents ID churn on re-ingest
-- First live ingest: **903 open grants** from Simpler.Grants.gov (filtered to `posted` status)
+- **Grants.gov XML ingest**: ✅ **81,704 grants ingested** in ~1m 17s
+  - ⚠️ Fixed: `unzipper.Parse()` → `unzipper.Open.file()` (Parse() backpressure stall prevented `entry` event)
+  - ⚠️ Fixed: `new SaxesParser({ xmlns: false })` (default `xmlns: true` → Clark-notation names broke RECORD_ELEMENTS matching)
+- **Total grants in DB**: ~82,607 (903 Simpler.Grants.gov + 81,704 Grants.gov XML)
 
 ### 🔲 Next Up
-1. ✅ **Run maintenance jobs**: Clean HTML → Generate Embeddings (Admin › Ingestion) — **COMPLETE** for 903 grants
-2. **Grants.gov XML ingest**: Download `GrantsDBExtract*.zip` to `seed/`. Run ingestion for ~10K+ posted opportunities from ~50K+ total (broader category coverage: arts, housing, community dev, etc.). Will populate pipeline_entries for matching.
-3. **Switch Search + Dashboard to Supabase**: Replace `mockGrants`. Update `Grant` type (`amount` → `amount_min`/`amount_max`), add Supabase queries with `grant_status = 'active'` + `funding_type != 'procurement_contract'` + deadline filter.
-4. **UI date/status filter**: Show only open grants (deadline ≥ today OR no deadline) once switched to real data.
-5. **Geographic pre-filter** in `processGrantsInBackground` (skip grants where `eligible_states`/`eligible_countries` excludes the org).
-6. **DB cleanup**: `DELETE FROM pipeline_entries WHERE grant_id NOT IN (SELECT id::text FROM grants)` (after Supabase switch)
+1. **Complete embeddings**: Re-run Generate Embeddings (Admin › Ingestion) after Supabase Disk IO recovers. ~36K grants still have `embedding IS NULL`. The job auto-resumes (filters `.is('embedding', null)`). No code changes needed.
+2. **Switch Search + Dashboard to Supabase**: Replace `mockGrants`. Update `Grant` type (`amount` → `amount_min`/`amount_max`), add Supabase queries with `grant_status = 'active'` + `funding_type != 'procurement_contract'` + deadline filter.
+3. **UI date/status filter**: Show only open grants (deadline ≥ today OR no deadline) once switched to real data.
+4. **Geographic pre-filter** in `processGrantsInBackground` (skip grants where `eligible_states`/`eligible_countries` excludes the org).
+5. **DB cleanup**: `DELETE FROM pipeline_entries WHERE grant_id NOT IN (SELECT id::text FROM grants)` (after Supabase switch)
+6. **Scoring performance**: With 82K grants, prompt-based matching for every grant is impractical. Add pgvector cosine pre-filter (top 50–100 by embedding similarity) before Gemini scoring once embeddings are fully complete.
 
 ### 📋 Deferred
 - Nightly grant status job (`expired` / `archived` transitions)
-- Scoring performance: pgvector semantic pre-filter before full Gemini scoring (903 grants × 500ms = ~7.5 min/org today)
-- Sparse amounts (~54% missing): UI should show "Award amount not specified" gracefully
+- Sparse amounts (~54% missing): UI should show "Award amount not specified" gracefully; never penalize missing amounts in scoring
 - Additional data sources: Grants.gov `search2` daily delta sync, California CKAN, Ford Foundation, Gates Foundation
+- Supabase Disk IO: free-tier IO budget depleted by writing 768-float vectors to 82K rows; consider upgrading Compute add-on for future large embedding runs
 
 ---
 
