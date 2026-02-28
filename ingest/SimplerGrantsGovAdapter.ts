@@ -19,6 +19,7 @@ import { randomUUID } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { NormalizedGrant, IngestResult } from './types.js';
 import { generateSimplerGovSlug } from './generateGrantSlug.js';
+import { stripHtml } from './htmlUtils.js';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -85,11 +86,12 @@ function normalizeOpportunity(opp: ApiOpportunity): NormalizedGrant | null {
 
   const slug = generateSimplerGovSlug(funder, title, id);
 
-  // summary_description is the correct field name per OpportunitySummaryV1Schema
-  const description = (
+  // summary_description is the correct field name per OpportunitySummaryV1Schema.
+  // Strip HTML — NIH/NSF descriptions often contain raw markup tags.
+  const description = stripHtml(
     opp.summary?.summary_description ??
     'See opportunity for full description.'
-  ).trim();
+  );
 
   const eligibility = (
     opp.summary?.applicant_eligibility_description ??

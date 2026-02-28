@@ -62,8 +62,15 @@ const Dashboard: React.FC = () => {
           .map(c => [c.grant_id, c])
       );
 
+      // Exclude procurement contracts — government purchasing vehicles that
+      // nonprofits/researchers cannot apply to. No-op for mockGrants but
+      // will filter real ingested grants once we switch to Supabase.
+      const eligibleGrants = mockGrants.filter(
+        (g: any) => g.funding_type !== 'procurement_contract'
+      );
+
       // Show already-scored grants right away, sorted best-first
-      const initialMatches: GrantMatch[] = mockGrants
+      const initialMatches: GrantMatch[] = eligibleGrants
         .filter(g => cachedMap.has(g.id))
         .map(g => {
           const hit = cachedMap.get(g.id)!;
@@ -74,11 +81,11 @@ const Dashboard: React.FC = () => {
       setMatches(initialMatches.slice(0, 5));
       setLoading(false);
 
-      const uncachedGrants = mockGrants.filter(g => !cachedMap.has(g.id));
+      const uncachedGrants = eligibleGrants.filter(g => !cachedMap.has(g.id));
       if (uncachedGrants.length === 0) return; // All scored — nothing to do
 
       // 2. Show progress banner
-      setJobStatus({ scored: cachedMap.size, total: mockGrants.length });
+      setJobStatus({ scored: cachedMap.size, total: eligibleGrants.length });
 
       // 3. Subscribe to Realtime BEFORE triggering the job so we don't miss early results
       const handleNewScore = (payload: any) => {
@@ -86,7 +93,7 @@ const Dashboard: React.FC = () => {
         if (!row?.grant_id || row.match_score === null || row.match_score === undefined) return;
         if (row.match_reasoning === 'AI analysis unavailable.') return;
 
-        const grant = mockGrants.find(g => g.id === row.grant_id);
+        const grant = eligibleGrants.find(g => g.id === row.grant_id);
         if (!grant) return;
 
         const newMatch: GrantMatch = {

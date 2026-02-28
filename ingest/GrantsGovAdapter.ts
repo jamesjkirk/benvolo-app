@@ -35,6 +35,7 @@ import { randomUUID } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { NormalizedGrant, IngestResult } from './types.js';
 import { generateGrantsGovSlug } from './generateGrantSlug.js';
+import { stripHtml } from './htmlUtils.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -204,7 +205,7 @@ function normalizeRecord(raw: Partial<RawRecord>): NormalizedGrant | null {
     id: randomUUID(),
     title,
     funder: funder ?? 'Federal Grant',
-    description: raw.Description?.trim() || 'See opportunity for full description.',
+    description: stripHtml(raw.Description?.trim() || 'See opportunity for full description.'),
     eligibility,
     deadline,
     amount_min: isNaN(floor)    || floor    === 0 ? null : floor,

@@ -2,12 +2,13 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 import { supabase } from '../../../lib/supabase';
 
-// ─── Types (mirrors server-side IngestJob) ────────────────────────────────────
+// ─── Types (mirrors server-side IngestJob / AdapterMeta) ─────────────────────
 
 interface SourceMeta {
   key: string;
   label: string;
   description: string;
+  type: 'source' | 'maintenance';
 }
 
 interface IngestJob {
@@ -77,13 +78,92 @@ function formatDate(iso?: string | null): string {
   return new Date(iso).toLocaleString();
 }
 
+// Renders a single source or maintenance card
+function TaskCard({
+  item,
+  job,
+  isTriggering,
+  onRun,
+}: {
+  item: SourceMeta;
+  job?: IngestJob;
+  isTriggering: boolean;
+  onRun: (item: SourceMeta) => void;
+}) {
+  const isRunning = job?.status === 'running';
+  const isMaintenance = item.type === 'maintenance';
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-lg p-5 flex items-start justify-between gap-4">
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 mb-1">
+          <span className="font-semibold text-slate-800 text-sm">{item.label}</span>
+          {job && <StatusBadge status={job.status} />}
+        </div>
+        <p className="text-xs text-slate-500">{item.description}</p>
+
+        {/* Progress for running job */}
+        {isRunning && job && (
+          <div className="mt-3 text-xs text-slate-600 space-y-1">
+            <div className="flex gap-4">
+              <span>Processed: <strong>{job.processed.toLocaleString()}</strong></span>
+              <span>{isMaintenance ? 'Updated' : 'Upserted'}: <strong>{job.upserted.toLocaleString()}</strong></span>
+              {job.errors > 0 && <span className="text-red-600">Errors: <strong>{job.errors}</strong></span>}
+            </div>
+            <div className="w-full bg-slate-100 rounded-full h-1.5 mt-1">
+              <div className="bg-blue-500 h-1.5 rounded-full animate-pulse" style={{ width: '100%' }} />
+            </div>
+          </div>
+        )}
+
+        {/* Last run summary */}
+        {job && !isRunning && (
+          <div className="mt-3 text-xs space-y-0.5">
+            <div className="text-slate-500">Last run: {formatDate(job.started_at)}</div>
+            {job.status === 'completed' && (
+              <div className="text-green-700">
+                {job.upserted.toLocaleString()} {isMaintenance ? 'records updated' : 'records upserted'} in {formatDuration(job.duration_ms)}
+              </div>
+            )}
+            {job.status === 'warning' && (
+              <div className="text-amber-700">
+                {job.upserted.toLocaleString()} {isMaintenance ? 'updated' : 'upserted'}, {job.errors.toLocaleString()} errors
+                {' '}(out of {job.processed.toLocaleString()} processed) — check server logs
+              </div>
+            )}
+            {job.status === 'failed' && (
+              <div className="text-red-600">
+                {job.error_message ?? 'Unknown error'} — check server logs
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <button
+        onClick={() => onRun(item)}
+        disabled={isRunning || isTriggering}
+        className={`shrink-0 px-4 py-2 rounded text-sm font-medium transition-colors ${
+          isRunning || isTriggering
+            ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+            : isMaintenance
+              ? 'bg-slate-700 hover:bg-slate-800 text-white'
+              : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+        }`}
+      >
+        {isRunning ? 'Running…' : isTriggering ? 'Starting…' : 'Run Now'}
+      </button>
+    </div>
+  );
+}
+
 // ─── Main component ───────────────────────────────────────────────────────────
 
 const AdminIngestion: React.FC = () => {
-  const [sources, setSources]     = useState<SourceMeta[]>([]);
-  const [jobs, setJobs]           = useState<IngestJob[]>([]);
+  const [sources, setSources]       = useState<SourceMeta[]>([]);
+  const [jobs, setJobs]             = useState<IngestJob[]>([]);
   const [triggering, setTriggering] = useState<Record<string, boolean>>({});
-  const [loading, setLoading]     = useState(true);
+  const [loading, setLoading]       = useState(true);
 
   // ── Fetch sources + jobs ────────────────────────────────────────────────────
   const loadData = useCallback(async () => {
@@ -108,7 +188,6 @@ const AdminIngestion: React.FC = () => {
   // ── Poll while any job is running ───────────────────────────────────────────
   useEffect(() => {
     const hasRunning = jobs.some(j => j.status === 'running');
-    // Stop polling once all jobs have a terminal status
     if (!hasRunning) return;
     const interval = setInterval(async () => {
       try {
@@ -120,23 +199,24 @@ const AdminIngestion: React.FC = () => {
   }, [jobs]);
 
   // ── Trigger a job ────────────────────────────────────────────────────────────
-  const handleRun = async (source: SourceMeta) => {
-    setTriggering(prev => ({ ...prev, [source.key]: true }));
+  const handleRun = async (item: SourceMeta) => {
+    setTriggering(prev => ({ ...prev, [item.key]: true }));
     try {
-      await apiFetch(`/api/admin/ingest/${source.key}`, { method: 'POST' });
-      toast.success(`${source.label} ingestion started`);
-      // Immediate refresh so "Running" status appears
+      await apiFetch(`/api/admin/ingest/${item.key}`, { method: 'POST' });
+      toast.success(`${item.label} started`);
       const updated = await apiFetch<IngestJob[]>('/api/admin/ingest/jobs');
       setJobs(updated);
     } catch (err: any) {
       toast.error(err.message);
     } finally {
-      setTriggering(prev => ({ ...prev, [source.key]: false }));
+      setTriggering(prev => ({ ...prev, [item.key]: false }));
     }
   };
 
-  // ── Running job for a given source (if any) ─────────────────────────────────
   const jobFor = (key: string) => jobs.find(j => j.source === key);
+
+  const dataSources   = sources.filter(s => s.type === 'source');
+  const maintenanceTasks = sources.filter(s => s.type === 'maintenance');
 
   // ─────────────────────────────────────────────────────────────────────────────
 
@@ -157,80 +237,50 @@ const AdminIngestion: React.FC = () => {
         </button>
       </div>
 
-      {/* ── Sources ─────────────────────────────────────────────────────────── */}
-      <h2 className="text-sm font-semibold text-slate-700 uppercase tracking-wide mb-3">Sources</h2>
-
       {loading ? (
         <div className="text-slate-400 text-sm">Loading...</div>
       ) : (
-        <div className="space-y-3 mb-10">
-          {sources.map(source => {
-            const job = jobFor(source.key);
-            const isRunning = job?.status === 'running';
-            const isTriggering = triggering[source.key];
+        <>
+          {/* ── Data Sources ──────────────────────────────────────────────── */}
+          <h2 className="text-sm font-semibold text-slate-700 uppercase tracking-wide mb-3">
+            Data Sources
+          </h2>
+          <div className="space-y-3 mb-10">
+            {dataSources.map(source => (
+              <TaskCard
+                key={source.key}
+                item={source}
+                job={jobFor(source.key)}
+                isTriggering={!!triggering[source.key]}
+                onRun={handleRun}
+              />
+            ))}
+          </div>
 
-            return (
-              <div key={source.key} className="bg-white border border-slate-200 rounded-lg p-5 flex items-start justify-between gap-4">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="font-semibold text-slate-800 text-sm">{source.label}</span>
-                    {job && <StatusBadge status={job.status} />}
-                  </div>
-                  <p className="text-xs text-slate-500">{source.description}</p>
-
-                  {/* Progress for running job */}
-                  {isRunning && job && (
-                    <div className="mt-3 text-xs text-slate-600 space-y-1">
-                      <div className="flex gap-4">
-                        <span>Processed: <strong>{job.processed.toLocaleString()}</strong></span>
-                        <span>Upserted: <strong>{job.upserted.toLocaleString()}</strong></span>
-                        {job.errors > 0 && <span className="text-red-600">Errors: <strong>{job.errors}</strong></span>}
-                      </div>
-                      <div className="w-full bg-slate-100 rounded-full h-1.5 mt-1">
-                        <div className="bg-blue-500 h-1.5 rounded-full animate-pulse" style={{ width: '100%' }} />
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Last run summary */}
-                  {job && !isRunning && (
-                    <div className="mt-3 text-xs space-y-0.5">
-                      <div className="text-slate-500">Last run: {formatDate(job.started_at)}</div>
-                      {job.status === 'completed' && (
-                        <div className="text-green-700">
-                          {job.upserted.toLocaleString()} records upserted in {formatDuration(job.duration_ms)}
-                        </div>
-                      )}
-                      {job.status === 'warning' && (
-                        <div className="text-amber-700">
-                          {job.upserted.toLocaleString()} upserted, {job.errors.toLocaleString()} errors
-                          {' '}(out of {job.processed.toLocaleString()} processed) — check server logs
-                        </div>
-                      )}
-                      {job.status === 'failed' && (
-                        <div className="text-red-600">
-                          {job.error_message ?? 'Unknown error'} — check server logs
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <button
-                  onClick={() => handleRun(source)}
-                  disabled={isRunning || isTriggering}
-                  className={`shrink-0 px-4 py-2 rounded text-sm font-medium transition-colors ${
-                    isRunning || isTriggering
-                      ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                      : 'bg-indigo-600 hover:bg-indigo-700 text-white'
-                  }`}
-                >
-                  {isRunning ? 'Running…' : isTriggering ? 'Starting…' : 'Run Now'}
-                </button>
+          {/* ── Maintenance ───────────────────────────────────────────────── */}
+          {maintenanceTasks.length > 0 && (
+            <>
+              <h2 className="text-sm font-semibold text-slate-700 uppercase tracking-wide mb-1">
+                Maintenance
+              </h2>
+              <p className="text-xs text-slate-500 mb-3">
+                Run after ingestion to prepare grant data for AI matching.
+                Recommended order: <strong>Clean HTML</strong> → <strong>Generate Embeddings</strong>.
+              </p>
+              <div className="space-y-3 mb-10">
+                {maintenanceTasks.map(task => (
+                  <TaskCard
+                    key={task.key}
+                    item={task}
+                    job={jobFor(task.key)}
+                    isTriggering={!!triggering[task.key]}
+                    onRun={handleRun}
+                  />
+                ))}
               </div>
-            );
-          })}
-        </div>
+            </>
+          )}
+        </>
       )}
 
       {/* ── Job history ─────────────────────────────────────────────────────── */}
@@ -241,7 +291,7 @@ const AdminIngestion: React.FC = () => {
             <table className="w-full text-sm">
               <thead className="bg-slate-50 border-b border-slate-200">
                 <tr>
-                  {['Source', 'Status', 'Started', 'Duration', 'Processed', 'Upserted', 'Errors'].map(h => (
+                  {['Source', 'Status', 'Started', 'Duration', 'Processed', 'Updated/Upserted', 'Errors'].map(h => (
                     <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold text-slate-600 uppercase tracking-wide">
                       {h}
                     </th>

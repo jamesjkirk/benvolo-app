@@ -72,6 +72,11 @@ const Search: React.FC = () => {
   const categories = ['all', ...Array.from(new Set(mockGrants.map(g => g.category)))];
 
   const filteredGrants = mockGrants.filter(grant => {
+    // Exclude procurement contracts — government purchasing vehicles that
+    // nonprofits/researchers cannot apply to. This filter is a no-op for
+    // mockGrants (no funding_type field) but will work once we switch to
+    // real Supabase data where funding_type is populated.
+    if ((grant as any).funding_type === 'procurement_contract') return false;
     const matchesSearch = grant.title.toLowerCase().includes(searchTerm.toLowerCase()) || (grant.description ?? '').toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCategory = category === 'all' || grant.category === category;
     return matchesSearch && matchesCategory;

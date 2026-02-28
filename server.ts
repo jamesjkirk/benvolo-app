@@ -178,8 +178,19 @@ async function processGrantsInBackground(
   profile: any,
   grants: any[]
 ): Promise<void> {
+  // Exclude procurement contracts — these are government purchasing vehicles,
+  // not grants. Nonprofits/researchers cannot apply. Works for both mock
+  // grants (funding_type undefined → kept) and real ingested grants.
+  const eligibleGrants = grants.filter(
+    (g: any) => g.funding_type !== 'procurement_contract'
+  );
+  const excluded = grants.length - eligibleGrants.length;
+
   activeMatchingJobs.add(orgId);
-  console.log(`[match-job] Starting: org=${orgId} grants=${grants.length}`);
+  console.log(
+    `[match-job] Starting: org=${orgId} grants=${eligibleGrants.length}` +
+    (excluded > 0 ? ` (${excluded} procurement contracts excluded)` : '')
+  );
 
   const aiConfig = await getAIConfig();
   const orgInstructions = profile.custom_ai_instructions
@@ -187,7 +198,7 @@ async function processGrantsInBackground(
     : '';
 
   let scored = 0;
-  for (const grant of grants) {
+  for (const grant of eligibleGrants) {
     // Stop gracefully if the job was cancelled (org switched or server restart)
     if (!activeMatchingJobs.has(orgId)) {
       console.log(`[match-job] Cancelled: org=${orgId}`);
@@ -263,7 +274,7 @@ Return JSON with match_score (0–100) and a one-sentence match_reasoning.`;
   }
 
   activeMatchingJobs.delete(orgId);
-  console.log(`[match-job] Done: org=${orgId} scored=${scored}/${grants.length}`);
+  console.log(`[match-job] Done: org=${orgId} scored=${scored}/${eligibleGrants.length}`);
 }
 
 // ─── Server bootstrap ─────────────────────────────────────────────────────────
@@ -530,8 +541,8 @@ async function startServer() {
 
   // GET /api/admin/ingest/sources — list available adapters
   app.get('/api/admin/ingest/sources', requireAuth, requirePlatformAdmin, (_req, res) => {
-    const sources = Object.values(ADAPTERS).map(({ key, label, description }) => ({
-      key, label, description,
+    const sources = Object.values(ADAPTERS).map(({ key, label, description, type }) => ({
+      key, label, description, type,
     }));
     res.json(sources);
   });
