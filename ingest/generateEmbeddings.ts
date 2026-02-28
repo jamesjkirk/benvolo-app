@@ -61,7 +61,9 @@ export async function runGenerateEmbeddings(
     throw new Error('GEMINI_API_KEY is not set — cannot generate embeddings.');
   }
 
-  const genAI = new GoogleGenAI({ apiKey });
+  // apiVersion: 'v1' — text-embedding-004 is only available on the stable v1
+  // API. The SDK defaults to v1beta where the model is not found.
+  const genAI = new GoogleGenAI({ apiKey, apiVersion: 'v1' });
 
   let totalProcessed = 0;
   let totalUpserted  = 0;
