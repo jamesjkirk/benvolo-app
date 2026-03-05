@@ -1,7 +1,85 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams, useLocation, Link } from 'react-router-dom';
-import { mockGrants } from '../../data/mockGrants';
+import type { Grant } from '../../types';
 import { XIcon, LinkIcon } from '../../components/icons';
+import { supabase } from '../../lib/supabase';
+
+/** Body content of the grant detail panel — separated so the amount logic stays clean. */
+const GrantDetailBody: React.FC<{ grant: Grant }> = ({ grant }) => {
+  const amountDisplay = (() => {
+    if (grant.amount != null) return `$${grant.amount.toLocaleString()}`;
+    if (grant.amount_min != null && grant.amount_max != null)
+      return `$${grant.amount_min.toLocaleString()} – $${grant.amount_max.toLocaleString()}`;
+    if (grant.amount_max != null) return `Up to $${grant.amount_max.toLocaleString()}`;
+    if (grant.amount_min != null) return `From $${grant.amount_min.toLocaleString()}`;
+    return null;
+  })();
+
+  return (
+    <>
+      {/* Key figures */}
+      <div className="grid grid-cols-2 gap-4">
+        <div className="bg-slate-50 rounded-lg p-4">
+          <p className="text-xs text-slate-500 mb-1">Amount</p>
+          {amountDisplay ? (
+            <p className="text-lg font-bold text-green-600">{amountDisplay}</p>
+          ) : (
+            <p className="text-sm text-slate-400 italic">Not specified</p>
+          )}
+        </div>
+        <div className="bg-slate-50 rounded-lg p-4">
+          <p className="text-xs text-slate-500 mb-1">Deadline</p>
+          <p className="text-lg font-bold text-red-600">
+            {grant.deadline
+              ? new Date(grant.deadline).toLocaleDateString(undefined, {
+                  month: 'short',
+                  day: 'numeric',
+                  year: 'numeric',
+                })
+              : '—'}
+          </p>
+        </div>
+      </div>
+
+      {/* Category */}
+      {grant.category && (
+        <div>
+          <span className="inline-block text-xs font-medium bg-slate-100 text-slate-700 px-2.5 py-1 rounded-md">
+            {grant.category}
+          </span>
+        </div>
+      )}
+
+      {/* Description */}
+      <div>
+        <h3 className="text-sm font-semibold text-slate-700 mb-2">About this Grant</h3>
+        <p className="text-sm text-slate-600 leading-relaxed">{grant.description}</p>
+      </div>
+
+      {/* Eligibility */}
+      {grant.eligibility && (
+        <div>
+          <h3 className="text-sm font-semibold text-slate-700 mb-2">Eligibility</h3>
+          <p className="text-sm text-slate-600 leading-relaxed">{grant.eligibility}</p>
+        </div>
+      )}
+
+      {/* Apply link */}
+      {grant.source_url && (
+        <div>
+          <a
+            href={grant.source_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white bg-primary hover:bg-primary-hover rounded-md transition-colors"
+          >
+            View on Funder Website ↗
+          </a>
+        </div>
+      )}
+    </>
+  );
+};
 
 /**
  * GrantDetailPanel — right-side slide-over drawer for /grants/:slug
@@ -22,9 +100,24 @@ const GrantDetailPanel: React.FC = () => {
   const backgroundLocation = (location.state as { backgroundLocation?: Location } | null)?.backgroundLocation;
   const isOverlay = Boolean(backgroundLocation);
 
-  const grant = mockGrants.find(g => g.slug === slug);
-
+  const [grant, setGrant] = useState<Grant | null>(null);
+  const [loadingGrant, setLoadingGrant] = useState(true);
   const [copied, setCopied] = useState(false);
+
+  // Fetch grant details from Supabase by slug
+  useEffect(() => {
+    if (!slug) { setLoadingGrant(false); return; }
+    setLoadingGrant(true);
+    supabase
+      .from('grants')
+      .select('id, slug, title, funder, description, eligibility, category, deadline, amount_min, amount_max, source_url, funding_type, posted_date')
+      .eq('slug', slug)
+      .single()
+      .then(({ data }) => {
+        setGrant(data ?? null);
+        setLoadingGrant(false);
+      });
+  }, [slug]);
 
   const handleClose = () => navigate(-1);
 
@@ -58,7 +151,7 @@ const GrantDetailPanel: React.FC = () => {
       <div className="flex items-start justify-between px-6 py-5 border-b border-slate-200 bg-slate-50 flex-shrink-0">
         <div className="min-w-0 pr-4">
           <h2 className="text-lg font-bold text-primary leading-snug">
-            {grant?.title ?? 'Grant Not Found'}
+            {loadingGrant ? 'Loading…' : (grant?.title ?? 'Grant Not Found')}
           </h2>
           {grant?.funder && (
             <p className="text-sm text-slate-500 mt-0.5">{grant.funder}</p>
@@ -77,63 +170,18 @@ const GrantDetailPanel: React.FC = () => {
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
-        {!grant ? (
+        {loadingGrant ? (
+          <div className="flex items-center text-slate-500 text-sm">
+            <svg className="animate-spin mr-2 h-4 w-4 text-primary" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            Loading grant details...
+          </div>
+        ) : !grant ? (
           <p className="text-slate-500">Grant not found. It may have been removed from the database.</p>
         ) : (
-          <>
-            {/* Key figures */}
-            <div className="grid grid-cols-2 gap-4">
-              <div className="bg-slate-50 rounded-lg p-4">
-                <p className="text-xs text-slate-500 mb-1">Amount</p>
-                <p className="text-lg font-bold text-green-600">
-                  ${(grant.amount ?? grant.amount_max ?? 0).toLocaleString()}
-                </p>
-              </div>
-              <div className="bg-slate-50 rounded-lg p-4">
-                <p className="text-xs text-slate-500 mb-1">Deadline</p>
-                <p className="text-lg font-bold text-red-600">
-                  {grant.deadline
-                    ? new Date(grant.deadline).toLocaleDateString(undefined, {
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric',
-                      })
-                    : '—'}
-                </p>
-              </div>
-            </div>
-
-            {/* Category */}
-            {grant.category && (
-              <div>
-                <span className="inline-block text-xs font-medium bg-slate-100 text-slate-700 px-2.5 py-1 rounded-md">
-                  {grant.category}
-                </span>
-              </div>
-            )}
-
-            {/* Description */}
-            <div>
-              <h3 className="text-sm font-semibold text-slate-700 mb-2">About this Grant</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">{grant.description}</p>
-            </div>
-
-            {/* Eligibility */}
-            {grant.eligibility && (
-              <div>
-                <h3 className="text-sm font-semibold text-slate-700 mb-2">Eligibility</h3>
-                <p className="text-sm text-slate-600 leading-relaxed">{grant.eligibility}</p>
-              </div>
-            )}
-
-            {/* Coming soon notice */}
-            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-              <p className="text-sm font-medium text-blue-800">Full grant details coming soon</p>
-              <p className="text-xs text-blue-600 mt-1">
-                Funder info, AI match analysis, and application drafting will appear here in a future sprint.
-              </p>
-            </div>
-          </>
+          <GrantDetailBody grant={grant} />
         )}
       </div>
 

@@ -166,9 +166,136 @@ async function generateWithRetry<T>(
 const activeMatchingJobs = new Set<string>();
 
 /**
- * Scores each grant sequentially and writes results to pipeline_entries via
- * supabaseAdmin as they arrive.  The frontend subscribes to Supabase Realtime
- * on pipeline_entries and updates the dashboard live as each row is written.
+ * Fetches grant candidates for scoring using a hybrid pre-filter strategy:
+ *  1. PRIMARY: Embed the org profile with Gemini → pgvector cosine search → top 150 candidates.
+ *     Persists the org embedding to organizations.embedding for future reuse.
+ *  2. FALLBACK: If embedding fails, fall back to keyword ilike search on title/description.
+ *
+ * Already-scored grants (pipeline_entries with a non-null match_score) are excluded
+ * so repeated runs don't re-score what's already done.
+ *
+ * Returns at most 100 candidates for Gemini scoring (~50s at 0.5s/grant).
+ */
+async function fetchGrantCandidates(orgId: string, profile: any): Promise<any[]> {
+  if (!supabaseAdmin || !genAI) return [];
+
+  const today = new Date().toISOString().slice(0, 10);
+
+  // Build profile text from org fields for embedding
+  const profileText = [
+    profile.mission_statement,
+    profile.activities,
+    Array.isArray(profile.emphasize_keywords)
+      ? profile.emphasize_keywords.join(', ')
+      : (profile.emphasize_keywords || ''),
+    profile.org_type,
+  ].filter(Boolean).join('\n');
+
+  // Fetch already-scored grant IDs so we don't re-score them
+  const { data: scoredRows } = await supabaseAdmin
+    .from('pipeline_entries')
+    .select('grant_id')
+    .eq('organization_id', orgId)
+    .not('match_score', 'is', null);
+  const scoredIds = new Set<string>((scoredRows ?? []).map((r: any) => r.grant_id as string));
+
+  let candidates: any[] = [];
+
+  // ── Primary: pgvector semantic search ────────────────────────────────────────
+  try {
+    const embResponse = await genAI.models.embedContent({
+      model: 'gemini-embedding-001',
+      contents: [profileText],
+      config: { taskType: 'RETRIEVAL_QUERY', outputDimensionality: 768 },
+    });
+    const embedding: number[] | undefined = (embResponse as any).embeddings?.[0]?.values;
+
+    if (Array.isArray(embedding) && embedding.length === 768) {
+      console.log(`[match-job] Org embedding generated (768d). Using pgvector pre-filter.`);
+
+      // Persist embedding back to the org row (fire-and-forget) for future reuse
+      void supabaseAdmin
+        .from('organizations')
+        .update({ embedding })
+        .eq('id', orgId)
+        .is('embedding', null)
+        .then(() => {});
+
+      const { data: vectorResults, error: rpcError } = await supabaseAdmin.rpc(
+        'match_grants_semantic',
+        {
+          query_embedding: embedding,
+          match_count: 150, // fetch extra buffer; trimmed after excluding scored grants
+          filter_state: profile.state_code ?? null,
+          filter_status: 'active',
+        }
+      );
+
+      if (rpcError) {
+        console.error('[match-job] pgvector RPC failed, using keyword fallback:', rpcError.message);
+      } else {
+        candidates = (vectorResults ?? []).filter((g: any) => !scoredIds.has(g.id as string));
+        console.log(
+          `[match-job] pgvector: ${vectorResults?.length ?? 0} total → ` +
+          `${candidates.length} unscored candidates.`
+        );
+      }
+    }
+  } catch (embErr: any) {
+    console.warn('[match-job] Org embedding failed, using keyword fallback:', embErr.message);
+  }
+
+  // ── Fallback: keyword ilike search ───────────────────────────────────────────
+  if (candidates.length === 0) {
+    console.log('[match-job] Keyword heuristic fallback for candidate selection.');
+
+    // Extract meaningful words from the org profile (length > 4, deduplicated)
+    const rawText = [
+      profile.mission_statement,
+      profile.activities,
+      Array.isArray(profile.emphasize_keywords)
+        ? profile.emphasize_keywords.join(' ')
+        : (profile.emphasize_keywords || ''),
+    ].filter(Boolean).join(' ');
+
+    const keywords = [...new Set(
+      rawText.split(/\W+/).filter(w => w.length > 4).slice(0, 5)
+    )];
+
+    let fallbackQuery = supabaseAdmin
+      .from('grants')
+      .select(
+        'id, title, funder, description, eligibility, category, deadline, ' +
+        'amount_min, amount_max, slug, funding_type, eligible_states'
+      )
+      .eq('grant_status', 'active')
+      .neq('funding_type', 'procurement_contract')
+      .or(`deadline.gte.${today},deadline.is.null`)
+      .limit(150);
+
+    if (keywords.length > 0) {
+      const ilikeParts = keywords
+        .map(kw => `title.ilike.%${kw}%,description.ilike.%${kw}%`)
+        .join(',');
+      fallbackQuery = (fallbackQuery as any).or(ilikeParts);
+    }
+
+    const { data: fallbackResults } = await fallbackQuery;
+    candidates = (fallbackResults ?? []).filter((g: any) => !scoredIds.has(g.id as string));
+    console.log(`[match-job] Keyword fallback: ${candidates.length} unscored candidates.`);
+  }
+
+  // Cap at 100 for Gemini scoring (~50s total at 0.5s/grant)
+  return candidates.slice(0, 100);
+}
+
+/**
+ * Scores each grant candidate sequentially and writes results to pipeline_entries
+ * via supabaseAdmin. The frontend subscribes to Supabase Realtime on pipeline_entries
+ * and updates the Dashboard live as each row is written.
+ *
+ * Candidates are fetched from Supabase (not passed from the frontend) using the
+ * hybrid pgvector/keyword pre-filter in fetchGrantCandidates().
  *
  * Error fallbacks (AI unavailable) are intentionally NOT written to the DB so
  * they are automatically retried on the next job run.
@@ -176,21 +303,12 @@ const activeMatchingJobs = new Set<string>();
 async function processGrantsInBackground(
   orgId: string,
   profile: any,
-  grants: any[]
 ): Promise<void> {
-  // Exclude procurement contracts — these are government purchasing vehicles,
-  // not grants. Nonprofits/researchers cannot apply. Works for both mock
-  // grants (funding_type undefined → kept) and real ingested grants.
-  const eligibleGrants = grants.filter(
-    (g: any) => g.funding_type !== 'procurement_contract'
-  );
-  const excluded = grants.length - eligibleGrants.length;
+  // Fetch candidates from DB using pgvector semantic search (or keyword fallback)
+  const eligibleGrants = await fetchGrantCandidates(orgId, profile);
 
   activeMatchingJobs.add(orgId);
-  console.log(
-    `[match-job] Starting: org=${orgId} grants=${eligibleGrants.length}` +
-    (excluded > 0 ? ` (${excluded} procurement contracts excluded)` : '')
-  );
+  console.log(`[match-job] Starting: org=${orgId} grants=${eligibleGrants.length} (pre-filtered from DB)`);
 
   const aiConfig = await getAIConfig();
   const orgInstructions = profile.custom_ai_instructions
@@ -724,28 +842,25 @@ Return JSON with match_score (0–100) and a one-sentence match_reasoning.`;
       return res.status(503).json({ error: 'Database admin client not configured.' });
     }
 
-    const { profile, grants } = req.body;
-    if (!profile?.id || !Array.isArray(grants)) {
-      return res.status(400).json({ error: 'Invalid request. Requires profile with id and grants array.' });
+    const { profile } = req.body;
+    if (!profile?.id) {
+      return res.status(400).json({ error: 'Invalid request. Requires profile with id.' });
     }
 
     const orgId = profile.id as string;
-
-    if (grants.length === 0) {
-      return res.json({ status: 'complete', message: 'All grants already scored.' });
-    }
 
     if (activeMatchingJobs.has(orgId)) {
       console.log(`[match-job] Already running for org=${orgId}, skipping duplicate request.`);
       return res.json({ status: 'already_running' });
     }
 
-    // Return immediately — the client doesn't wait for scoring to finish.
-    res.json({ status: 'started', total: grants.length });
+    // Return immediately — candidates are fetched from DB server-side.
+    // The frontend subscribes to Supabase Realtime for live score updates.
+    res.json({ status: 'started', total: 100 });
 
-    // Fire-and-forget — results trickle into pipeline_entries and are pushed to
-    // the frontend via Supabase Realtime.
-    processGrantsInBackground(orgId, profile, grants).catch(err => {
+    // Fire-and-forget — fetchGrantCandidates runs inside processGrantsInBackground.
+    // Results trickle into pipeline_entries and are pushed to the frontend via Realtime.
+    processGrantsInBackground(orgId, profile).catch(err => {
       console.error(`[match-job] Unhandled error for org=${orgId}:`, err.message);
       activeMatchingJobs.delete(orgId);
     });

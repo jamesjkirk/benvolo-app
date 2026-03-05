@@ -159,7 +159,9 @@ export type GrantSource =
   | 'simpler_grants_gov' // Simpler.Grants.gov API
   | 'ca_state'           // California data.ca.gov CKAN API
   | 'ny_state'           // New York Socrata portal
-  | 'wa_state'           // Washington Socrata portal
+  | 'nc_state'           // North Carolina (future — no API identified yet)
+  | 'va_state'           // Virginia DHCD (future — no API identified yet)
+  | 'wa_state'           // Washington Socrata portal (future — needs dataset research)
   | 'tx_state'           // Texas Socrata portal
   | 'ford_foundation'    // Ford Foundation grant-api JSON
   | 'gates_foundation'   // Gates Foundation CSV bulk download

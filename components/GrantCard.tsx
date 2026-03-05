@@ -88,7 +88,15 @@ const GrantCard: React.FC<GrantCardProps> = ({
     });
   };
 
-  const amount = grant.amount ?? grant.amount_max ?? grant.amount_min ?? 0;
+  // Build a human-readable amount string; null when no amount data at all (~54% of federal grants)
+  const amountDisplay = (() => {
+    if (grant.amount != null) return `$${grant.amount.toLocaleString()}`;
+    if (grant.amount_min != null && grant.amount_max != null)
+      return `$${grant.amount_min.toLocaleString()} – $${grant.amount_max.toLocaleString()}`;
+    if (grant.amount_max != null) return `Up to $${grant.amount_max.toLocaleString()}`;
+    if (grant.amount_min != null) return `From $${grant.amount_min.toLocaleString()}`;
+    return null;
+  })();
   const deadline = grant.deadline;
 
   return (
@@ -141,12 +149,14 @@ const GrantCard: React.FC<GrantCardProps> = ({
       {/* ── Footer: amount, deadline, optional category chip, optional draft button ── */}
       <div className="mt-4 pt-4 border-t border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center text-sm gap-3">
         <div className="flex flex-wrap gap-x-4 gap-y-1 items-center">
-          <p className="text-slate-600 font-medium">
-            Amount:{' '}
-            <span className="text-green-600 font-semibold">
-              ${amount.toLocaleString()}
-            </span>
-          </p>
+          {amountDisplay ? (
+            <p className="text-slate-600 font-medium">
+              Amount:{' '}
+              <span className="text-green-600 font-semibold">{amountDisplay}</span>
+            </p>
+          ) : (
+            <p className="text-slate-400 text-xs italic">Award amount not specified</p>
+          )}
           {deadline && (
             <p className="text-slate-600 font-medium">
               Deadline:{' '}

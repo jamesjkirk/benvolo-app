@@ -14,6 +14,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { IngestResult } from './types.js';
 import { runGrantsGovIngestion } from './GrantsGovAdapter.js';
 import { runSimplerGrantsGovIngestion } from './SimplerGrantsGovAdapter.js';
+import { runProPublica990PFIngestion } from './ProPublica990PFAdapter.js';
 import { runCleanHtmlDescriptions } from './cleanHtmlDescriptions.js';
 import { runGenerateEmbeddings } from './generateEmbeddings.js';
 
@@ -48,6 +49,16 @@ export const ADAPTERS: Record<string, AdapterMeta> = {
       'Requires SIMPLER_GRANTS_GOV_API_KEY in .env. ~1,500 open opportunities.',
     type: 'source',
     run: runSimplerGrantsGovIngestion,
+  },
+  irs_990pf: {
+    key: 'irs_990pf',
+    label: 'Private Foundations (ProPublica 990-PF)',
+    description:
+      'Surfaces active private foundations in WA, NC, and VA using ' +
+      'ProPublica Nonprofit Explorer 990-PF data. No API key required. ' +
+      'Each foundation is shown as a funding opportunity with a link to contact them directly.',
+    type: 'source',
+    run: runProPublica990PFIngestion,
   },
 
   // ── Maintenance ─────────────────────────────────────────────────────────────

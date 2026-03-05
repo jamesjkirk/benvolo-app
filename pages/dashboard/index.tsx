@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import type { GrantMatch, Grant } from '../../types';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import { mockGrants } from '../../data/mockGrants';
 import GrantDraftingModal from '../../components/GrantDraftingModal';
 import GrantCard from '../../components/GrantCard';
 import OrgCard from '../../components/OrgCard';
@@ -47,7 +46,7 @@ const Dashboard: React.FC = () => {
     let realtimeChannel: ReturnType<typeof supabase.channel> | null = null;
 
     const initialize = async () => {
-      // 1. Load valid cached scores
+      // 1. Load valid cached scores from pipeline_entries
       const { data: cached, error: cacheError } = await supabase
         .from('pipeline_entries')
         .select('grant_id, match_score, match_reasoning')
@@ -62,49 +61,55 @@ const Dashboard: React.FC = () => {
           .map(c => [c.grant_id, c])
       );
 
-      // Exclude procurement contracts — government purchasing vehicles that
-      // nonprofits/researchers cannot apply to. No-op for mockGrants but
-      // will filter real ingested grants once we switch to Supabase.
-      const eligibleGrants = mockGrants.filter(
-        (g: any) => g.funding_type !== 'procurement_contract'
-      );
+      // 2. Fetch real grant details for already-scored entries from Supabase
+      if (cachedMap.size > 0) {
+        const { data: grantRows } = await supabase
+          .from('grants')
+          .select('id, slug, title, funder, description, deadline, amount_min, amount_max, category, funding_type, eligibility')
+          .in('id', Array.from(cachedMap.keys()))
+          .eq('grant_status', 'active')
+          .neq('funding_type', 'procurement_contract');
 
-      // Show already-scored grants right away, sorted best-first
-      const initialMatches: GrantMatch[] = eligibleGrants
-        .filter(g => cachedMap.has(g.id))
-        .map(g => {
-          const hit = cachedMap.get(g.id)!;
-          return { ...g, match_score: hit.match_score, match_reasoning: hit.match_reasoning };
-        })
-        .sort((a, b) => b.match_score - a.match_score);
+        const initialMatches: GrantMatch[] = (grantRows ?? [])
+          .map(g => {
+            const hit = cachedMap.get(g.id)!;
+            return { ...g, match_score: hit.match_score, match_reasoning: hit.match_reasoning };
+          })
+          .sort((a, b) => b.match_score - a.match_score);
 
-      setMatches(initialMatches.slice(0, 5));
+        setMatches(initialMatches.slice(0, 5));
+      }
+
       setLoading(false);
 
-      const uncachedGrants = eligibleGrants.filter(g => !cachedMap.has(g.id));
-      if (uncachedGrants.length === 0) return; // All scored — nothing to do
+      // 3. Show progress banner — server will score up to 100 new candidates
+      // (total estimate: cached + 100 new)
+      setJobStatus({ scored: cachedMap.size, total: cachedMap.size + 100 });
 
-      // 2. Show progress banner
-      setJobStatus({ scored: cachedMap.size, total: eligibleGrants.length });
-
-      // 3. Subscribe to Realtime BEFORE triggering the job so we don't miss early results
-      const handleNewScore = (payload: any) => {
+      // 4. Subscribe to Realtime BEFORE triggering the job so we don't miss early results
+      const handleNewScore = async (payload: any) => {
         const row = payload.new;
         if (!row?.grant_id || row.match_score === null || row.match_score === undefined) return;
         if (row.match_reasoning === 'AI analysis unavailable.') return;
 
-        const grant = eligibleGrants.find(g => g.id === row.grant_id);
-        if (!grant) return;
+        // Fetch real grant details for this newly-scored grant from Supabase
+        const { data: grantData } = await supabase
+          .from('grants')
+          .select('id, slug, title, funder, description, deadline, amount_min, amount_max, category, funding_type, eligibility')
+          .eq('id', row.grant_id)
+          .single();
+
+        if (!grantData) return;
 
         const newMatch: GrantMatch = {
-          ...grant,
+          ...grantData,
           match_score: row.match_score,
           match_reasoning: row.match_reasoning ?? '',
         };
 
         // Merge into top-5 list, re-sorting on every new score
         setMatches(prev => {
-          const without = prev.filter(m => m.id !== grant.id);
+          const without = prev.filter(m => m.id !== grantData.id);
           return [...without, newMatch]
             .sort((a, b) => b.match_score - a.match_score)
             .slice(0, 5);
@@ -133,7 +138,8 @@ const Dashboard: React.FC = () => {
         }, handleNewScore)
         .subscribe();
 
-      // 4. Trigger background job — fire-and-forget, returns immediately
+      // 5. Trigger background job — fire-and-forget, returns immediately.
+      // Server now fetches grant candidates from DB (no grants array in body).
       const { data: { session } } = await supabase.auth.getSession();
       await fetch('/api/match-grants/start', {
         method: 'POST',
@@ -141,7 +147,7 @@ const Dashboard: React.FC = () => {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session?.access_token}`,
         },
-        body: JSON.stringify({ profile, grants: uncachedGrants }),
+        body: JSON.stringify({ profile }),
       });
     };
 

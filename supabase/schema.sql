@@ -1113,3 +1113,55 @@ begin
     alter publication supabase_realtime add table pipeline_entries;
   end if;
 end $$;
+
+-- ============================================================
+-- 18. RPC: match_grants_semantic
+-- Called server-side by POST /api/match-grants/start to find
+-- the top-N most semantically similar grants for an org profile.
+-- Uses the HNSW vector index on grants.embedding for fast ANN search.
+-- Filters: active status, no procurement contracts, open deadline,
+--          optional state pre-filter.
+-- Safe to re-run (CREATE OR REPLACE).
+-- ============================================================
+create or replace function match_grants_semantic(
+  query_embedding vector(768),
+  match_count     int  default 100,
+  filter_state    text default null,
+  filter_status   text default 'active'
+)
+returns table(
+  id            uuid,
+  title         text,
+  funder        text,
+  description   text,
+  eligibility   text,
+  category      text,
+  deadline      date,
+  amount_min    numeric,
+  amount_max    numeric,
+  slug          text,
+  funding_type  text,
+  eligible_states text[]
+)
+language sql stable
+as $$
+  select
+    id, title, funder, description, eligibility, category, deadline,
+    amount_min, amount_max, slug, funding_type, eligible_states
+  from grants
+  where grant_status = filter_status
+    and (funding_type is null or funding_type != 'procurement_contract')
+    and (deadline >= current_date or deadline is null)
+    and (
+      filter_state is null
+      or eligible_states is null
+      or eligible_states = '{}'
+      or filter_state = any(eligible_states)
+    )
+    and embedding is not null
+  order by embedding <=> query_embedding
+  limit match_count;
+$$;
+
+-- Grant anonymous/authenticated roles the right to call this RPC.
+grant execute on function match_grants_semantic(vector, int, text, text) to anon, authenticated;
